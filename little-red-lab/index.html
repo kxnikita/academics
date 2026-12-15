@@ -270,6 +270,13 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
   <div class="card"><div class="line"><h2>Participants preview</h2><span class="small muted" id="pfInfo"></span></div><div class="tablebox"><table id="pfTable"></table></div></div>
   <div class="card"><div class="line"><h2>Measurements preview</h2><span class="small muted" id="mfInfo"></span></div><div class="tablebox"><table id="mfTable"></table></div></div>
   <div class="card">
+    <h2>Save and reopen your study</h2>
+    <p class="small muted">Your study saves in this browser as you work. To continue on another device, or to keep a backup, save a study file. It holds your ethics application, participants, data and journal.</p>
+    <div class="line"><button class="primary" id="studySave">Save my study</button><label for="studyFile">Open a study file</label><input type="file" id="studyFile" accept=".json,application/json"></div>
+    <p class="small" id="studyMsg" aria-live="polite"></p>
+    <div class="line" id="studyConfirm" hidden><button class="primary" id="studyOpen">Open this study</button><button id="studyCancel">Cancel</button></div>
+  </div>
+  <div class="card">
     <h2>Class code and reset</h2>
     <div class="line end">
       <div class="field"><label for="codeIn">Class code</label><input type="text" id="codeIn" maxlength="24" style="width:170px"></div>
@@ -299,6 +306,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
       <li><b>Get consent.</b> Each adult agrees, declines or does not respond. Everyone you invite stays in your participants file, so you can report a response rate and see who is missing.</li>
       <li><b>Collect data.</b> In the research lab, tick participants, then administer questionnaire items or take measurements. For a trial, randomise into groups, enrol each group in a programme, advance the study clock and measure again.</li>
       <li><b>Export.</b> Download your files from the data repository and analyse them in R.</li>
+      <li><b>Save.</b> Your study is kept in this browser. Use Save my study in the data repository to carry it to another device or keep a backup.</li>
     </ol>
     <h2>Study ideas</h2>
     <ul>
@@ -1086,14 +1094,72 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     const done = () => { const o = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = o; }, 1500); };
     try { navigator.clipboard.writeText(text).then(done, () => showCopy(text)); } catch (e) { showCopy(text); }
   }
-  function downloadCsv(name) {
-    const text = fileText(name), filename = 'little-red-lab-' + W.code.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + name + '.csv';
+  function saveFile(filename, text, mime) {
     if (dl) { dl.save({ filename: filename, data: text }).catch((e) => { if (!e || e.code !== 'declined') showCopy(text); }); return; }
     let framed = true; try { framed = window.self !== window.top; } catch (e) { framed = true; }
     if (framed) { showCopy(text); return; }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = filename;
+    a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
+  }
+  const slug = () => W.code.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  function downloadCsv(name) { saveFile('little-red-lab-' + slug() + '-' + name + '.csv', fileText(name), 'text/csv'); }
+
+  /* ---------- study file: save and reopen ---------- */
+  let pending = null;
+  function saveStudy() {
+    diary('Study file', 'Saved a study file.'); save();
+    saveFile('little-red-lab-' + slug() + '-study.json', JSON.stringify({ app: 'little-red-lab', version: 1, savedAt: new Date().toISOString(), study: S }), 'application/json');
+    $('#studyMsg').textContent = 'Study file saved. Keep it somewhere safe; you can open it here on any device.';
+  }
+  /* A study file is outside input, so rebuild it field by field and keep only what this app could have written. */
+  function cleanStudy(raw) {
+    if (!raw || raw.app !== 'little-red-lab' || !raw.study || typeof raw.study !== 'object') throw new Error('This is not a Little Red Lab study file.');
+    const src = raw.study, code = String(src.code || '').trim().toUpperCase().slice(0, 24);
+    if (!code) throw new Error('This study file has no class code.');
+    const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+    const world = L.generate(code), str = (v, n) => String(v === null || v === undefined ? '' : v).slice(0, n), int = (v) => Math.max(0, Math.min(5200, Math.round(+v) || 0));
+    const out = { code: world.code, ethics: null, week: int(src.week), parts: {}, order: [], records: [], diary: [] };
+    if (src.ethics && typeof src.ethics === 'object') { out.ethics = { at: str(src.ethics.at, 40) }; EF.forEach((k) => { out.ethics[k] = str(src.ethics[k], 4000); }); if (isNaN(Date.parse(out.ethics.at))) out.ethics.at = new Date().toISOString(); }
+    (Array.isArray(src.order) ? src.order : []).forEach((id) => {
+      const p = own(world.byId, id) ? world.byId[id] : null, a = src.parts && own(src.parts, id) ? src.parts[id] : null;
+      if (!p || !p.adult || !a || out.parts[id] || !own(STATUS, a.status)) return;
+      const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)) };
+      if (a.prog && own(L.PROG_BY, a.prog.id)) part.prog = { id: a.prog.id, start: int(a.prog.start) };
+      if (a.answers && typeof a.answers === 'object') L.SURVEY.forEach((q) => { if (own(a.answers, q.id)) { const v = a.answers[q.id]; part.answers[q.id] = typeof v === 'number' && isFinite(v) ? v : str(v, 80); } });
+      out.parts[id] = part; out.order.push(id);
+    });
+    (Array.isArray(src.records) ? src.records : []).slice(0, 200000).forEach((r) => {
+      if (!r || !own(out.parts, r.pid)) return;
+      if (r.kind === 'measurement' && own(L.MEASURE_BY, r.item) && typeof r.value === 'number' && isFinite(r.value)) out.records.push({ pid: r.pid, week: int(r.week), kind: 'measurement', item: r.item, value: r.value });
+      else if (r.kind === 'programme' && own(L.PROG_BY, r.item)) out.records.push({ pid: r.pid, week: int(r.week), kind: 'programme', item: r.item, value: '' });
+      else if (r.kind === 'withdrew') out.records.push({ pid: r.pid, week: int(r.week), kind: 'withdrew', item: '', value: '' });
+    });
+    (Array.isArray(src.diary) ? src.diary : []).slice(0, 20000).forEach((d) => { if (d && !isNaN(Date.parse(d.ts))) out.diary.push({ ts: str(d.ts, 40), week: int(d.week), type: str(d.type, 40), text: str(d.text, 8000) }); });
+    return { study: out, savedAt: isNaN(Date.parse(raw.savedAt)) ? null : raw.savedAt };
+  }
+  function readStudy(file) {
+    const msg = $('#studyMsg'); pending = null; $('#studyConfirm').hidden = true;
+    if (!file) return;
+    if (file.size > 30 * 1024 * 1024) { msg.textContent = 'That file is too large to be a study file.'; return; }
+    const fr = new FileReader();
+    fr.onerror = () => { msg.textContent = 'The file could not be read. Try choosing it again.'; };
+    fr.onload = () => {
+      try { pending = cleanStudy(JSON.parse(String(fr.result))); }
+      catch (e) { msg.textContent = e instanceof SyntaxError ? 'That file is not a study file. Choose the .json file you saved from Little Red Lab.' : e.message; return; }
+      const st = pending.study, n = st.order.filter((id) => st.parts[id].status === 'consented').length;
+      msg.textContent = 'Study file for class code ' + st.code + (st.ethics ? ', "' + st.ethics.title + '"' : '') + ': ' + st.order.length + ' invited, ' + n + ' consented, study week ' + st.week + (pending.savedAt ? ', saved ' + new Date(pending.savedAt).toLocaleString() : '') + '. Opening it replaces the study for that class code in this browser.';
+      $('#studyConfirm').hidden = false;
+    };
+    fr.readAsText(file);
+  }
+  function openStudy() {
+    if (!pending) return;
+    const st = pending.study; pending = null;
+    try { localStorage.setItem(KEY(st.code), JSON.stringify(st)); } catch (e) { /* storage unavailable */ }
+    load(st.code); S = st; diary('Study file', 'Opened a saved study file.'); save(); renderAll();
+    $('#studyConfirm').hidden = true; $('#studyFile').value = '';
+    $('#studyMsg').textContent = 'Study opened. You can carry on where you left off.';
   }
 
   /* ---------- journal and guide ---------- */
@@ -1158,6 +1224,9 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
       case 'tickAll': shown().forEach((id) => { if (S.parts[id].status === 'consented') sel.add(id); }); renderLab(); break;
       case 'tickNone': sel.clear(); renderLab(); break;
       case 'noteGo': { const v = $('#noteIn').value.trim(); if (v) { diary('Note', v); $('#noteIn').value = ''; save(); renderJournal(); } break; }
+      case 'studySave': saveStudy(); break;
+      case 'studyOpen': openStudy(); break;
+      case 'studyCancel': pending = null; $('#studyConfirm').hidden = true; $('#studyFile').value = ''; $('#studyMsg').textContent = ''; break;
       case 'codeGo': load($('#codeIn').value); renderAll(); break;
       case 'resetAsk': $('#resetConfirm').hidden = false; break;
       case 'resetNo': $('#resetConfirm').hidden = true; break;
@@ -1170,6 +1239,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     const t = e.target;
     if (t.dataset && t.dataset.tick) { if (t.checked) sel.add(t.dataset.tick); else sel.delete(t.dataset.tick); renderLab(); }
     else if (t.id === 'hhFilter') renderHouseholds();
+    else if (t.id === 'studyFile') readStudy(t.files && t.files[0]);
     else if (t.id === 'showSel') renderLab();
     else if (t.id === 'regD') { regPage = 0; renderRegistry(); }
   });

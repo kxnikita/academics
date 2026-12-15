@@ -141,6 +141,13 @@
   <div class="card"><div class="line"><h2>Participants preview</h2><span class="small muted" id="pfInfo"></span></div><div class="tablebox"><table id="pfTable"></table></div></div>
   <div class="card"><div class="line"><h2>Measurements preview</h2><span class="small muted" id="mfInfo"></span></div><div class="tablebox"><table id="mfTable"></table></div></div>
   <div class="card">
+    <h2>Save and reopen your study</h2>
+    <p class="small muted">Your study saves in this browser as you work. To continue on another device, or to keep a backup, save a study file. It holds your ethics application, participants, data and journal.</p>
+    <div class="line"><button class="primary" id="studySave">Save my study</button><label for="studyFile">Open a study file</label><input type="file" id="studyFile" accept=".json,application/json"></div>
+    <p class="small" id="studyMsg" aria-live="polite"></p>
+    <div class="line" id="studyConfirm" hidden><button class="primary" id="studyOpen">Open this study</button><button id="studyCancel">Cancel</button></div>
+  </div>
+  <div class="card">
     <h2>Class code and reset</h2>
     <div class="line end">
       <div class="field"><label for="codeIn">Class code</label><input type="text" id="codeIn" maxlength="24" style="width:170px"></div>
@@ -170,6 +177,7 @@
       <li><b>Get consent.</b> Each adult agrees, declines or does not respond. Everyone you invite stays in your participants file, so you can report a response rate and see who is missing.</li>
       <li><b>Collect data.</b> In the research lab, tick participants, then administer questionnaire items or take measurements. For a trial, randomise into groups, enrol each group in a programme, advance the study clock and measure again.</li>
       <li><b>Export.</b> Download your files from the data repository and analyse them in R.</li>
+      <li><b>Save.</b> Your study is kept in this browser. Use Save my study in the data repository to carry it to another device or keep a backup.</li>
     </ol>
     <h2>Study ideas</h2>
     <ul>
