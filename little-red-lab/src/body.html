@@ -13,9 +13,13 @@
   <div class="card">
     <div class="line"><h2>Little Red Lab</h2><span class="chip">Simulated population</span></div>
     <svg id="map" viewBox="0 0 200 112" role="img" aria-label="Illustrated map of Singapore with twelve research districts"></svg>
-    <p class="small muted">Pick a district to walk its streets. The map is an illustration, not to scale. District names are real; every resident and statistic is simulated for teaching.</p>
+    <p class="small muted">Pick a district to open its page and walk its streets. The map is an illustration, not to scale. District names are real; every resident and statistic is simulated for teaching.</p>
     <div class="dlist" id="dList"></div>
   </div>
+</section>
+
+<section class="panel" id="p-district">
+  <p class="small crumbs"><a href="#explore">Districts</a> » <span id="dCrumb"></span></p>
   <div class="card" id="districtCard">
     <div class="line"><h2 id="dName"></h2><span class="chip">Simulated data</span></div>
     <p class="muted small" id="dThemes"></p>
@@ -23,6 +27,7 @@
     <p class="small muted">Select a home to see who lives there. Select a place such as the polyclinic or MRT station to approach people there. Where you find people decides who you find.</p>
     <div class="street" id="street"></div>
   </div>
+  <div class="line"><a href="#explore">Back to the map</a></div>
 </section>
 
 <section class="panel" id="p-person">

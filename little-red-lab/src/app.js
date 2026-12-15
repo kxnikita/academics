@@ -6,7 +6,7 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = (c) => 'little-red-lab-v2:' + c;
-  const TABS = ['explore', 'person', 'registry', 'lab', 'ethics', 'data', 'journal', 'guide'];
+  const TABS = ['explore', 'district', 'person', 'registry', 'lab', 'ethics', 'data', 'journal', 'guide'];
   const STATUS = { consented: ['Consented', 'yes'], declined: ['Declined', 'no'], unavailable: ['Awaiting response', 'wait'], withdrawn: ['Withdrew', 'wait'] };
   const VIA = { register: 'Registry letter', door: 'Home visit' };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -130,7 +130,7 @@
   function median(a) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; }
   function renderDistrict() {
     const d = dOf(curD), res = W.residents.filter((p) => p.district === curD), hhs = W.households.filter((h) => h.district === curD);
-    $('#dName').textContent = d.name; $('#dThemes').textContent = 'Research themes: ' + d.themes;
+    $('#dName').textContent = d.name; $('#dCrumb').textContent = d.name; $('#dThemes').textContent = 'Research themes: ' + d.themes;
     $('#dTiles').innerHTML = [['Residents', res.length], ['Households', hhs.length], ['Median age', median(res.map((p) => p.age))], ['Green space score', d.green + '/10'], ['Street noise score', d.noise + '/10']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
     const bs = W.buildings.filter((b) => b.district === curD);
     const items = bs.map((b, i) => { b.n = i + d.name.length; return '<button class="bld" data-b="' + b.id + '">' + ART[b.kind](b) + '<span>' + esc(b.label) + '</span><small>' + esc(b.kind === 'landed' ? 'Landed house' : b.sub) + '</small></button>'; });
@@ -220,7 +220,7 @@
   function renderPerson() {
     if (!curP || !W.byId[curP]) { $('#crumbs').textContent = ''; $('#pName').textContent = 'No resident selected'; $('#pChip').innerHTML = ''; $('#pBody').innerHTML = '<p class="muted">Pick a home in <a href="#explore">Explore Singapore</a> or a name in the <a href="#registry">Population registry</a>.</p>'; return; }
     const p = W.byId[curP], h = W.hhById[p.hh], part = S.parts[p.id], ok = part && part.status === 'consented';
-    $('#crumbs').innerHTML = '<a href="#explore">Districts</a> » <button class="link" data-d="' + p.district + '" data-go="explore">' + esc(dOf(p.district).name) + '</button> » <button class="link" data-b="' + h.building + '" data-via="' + p.district + '">' + esc(h.place) + '</button> » ' + esc(p.name);
+    $('#crumbs').innerHTML = '<a href="#explore">Districts</a> » <button class="link" data-d="' + p.district + '">' + esc(dOf(p.district).name) + '</button> » <button class="link" data-b="' + h.building + '" data-via="' + p.district + '">' + esc(h.place) + '</button> » ' + esc(p.name);
     $('#pName').textContent = p.name; $('#pChip').innerHTML = chip(p);
     $('#tabAbout').setAttribute('aria-selected', curTab === 'about'); $('#tabTasks').setAttribute('aria-selected', curTab === 'tasks');
     $('#pBody').innerHTML = curTab === 'about' ? aboutHtml(p, h, ok) : tasksHtml(p, part, ok);
@@ -516,18 +516,18 @@
   function route() {
     let t = (location.hash || '#explore').slice(1); if (TABS.indexOf(t) < 0) t = 'explore';
     TABS.forEach((x) => $('#p-' + x).classList.toggle('on', x === t));
-    $$('nav.tabs a').forEach((a) => { if (a.getAttribute('href') === '#' + (t === 'person' ? 'explore' : t)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    if (t === 'explore') renderMap(); else if (t === 'person') renderPerson(); else if (t === 'registry') renderRegistry(); else if (t === 'lab') renderLab(); else if (t === 'ethics') renderEthics(); else if (t === 'data') renderData(); else if (t === 'journal') renderJournal();
+    $$('nav.tabs a').forEach((a) => { if (a.getAttribute('href') === '#' + (t === 'person' || t === 'district' ? 'explore' : t)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (t === 'explore') renderMap(); else if (t === 'district') renderDistrict(); else if (t === 'person') renderPerson(); else if (t === 'registry') renderRegistry(); else if (t === 'lab') renderLab(); else if (t === 'ethics') renderEthics(); else if (t === 'data') renderData(); else if (t === 'journal') renderJournal();
   }
   function renderAll() { renderHeader(); fillStatic(); renderMap(); renderDistrict(); renderGuide(); route(); }
-  function pickDistrict(id, scroll) { curD = id; renderMap(); renderDistrict(); if (scroll) { const c = $('#districtCard'); if (c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+  function pickDistrict(id) { curD = id; closeDlg(); if (location.hash === '#district') route(); else location.hash = 'district'; window.scrollTo(0, 0); }
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('[data-prof],[data-b],[data-v],[data-d],[data-venue],[data-consent],[data-dl],[data-copy],button'); if (!t) return;
     if (t.dataset.prof) return goPerson(t.dataset.prof, t.dataset.tab);
     if (t.dataset.b) { if (t.dataset.via) { curD = t.dataset.via; renderDistrict(); } return openBuilding(t.dataset.b); }
     if (t.dataset.v) return openVenue(t.dataset.v);
-    if (t.dataset.d) { if (t.dataset.go) { curD = t.dataset.d; renderDistrict(); location.hash = 'explore'; return; } return pickDistrict(t.dataset.d, true); }
+    if (t.dataset.d) return pickDistrict(t.dataset.d);
     if (t.dataset.venue) return approach(t.dataset.venue);
     if (t.dataset.dl) return downloadCsv(t.dataset.dl);
     if (t.dataset.copy) return copyCsv(t.dataset.copy, t);
