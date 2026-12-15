@@ -10,34 +10,27 @@
 
 <main class="wrap">
 <section class="panel" id="p-explore">
-  <div class="grid2">
-    <div class="card">
-      <h2>Twelve research districts</h2>
-      <svg id="map" viewBox="0 0 200 112" role="img" aria-label="Stylised map of Singapore with twelve research districts"></svg>
-      <p class="small muted">Stylised map, not to scale. District names are real; every resident and statistic is simulated for teaching.</p>
-    </div>
-    <div class="card">
-      <h3>Districts and research themes</h3>
-      <div class="dlist" id="dList"></div>
-    </div>
-  </div>
   <div class="card">
+    <div class="line"><h2>Little Red Lab</h2><span class="chip">Simulated population</span></div>
+    <svg id="map" viewBox="0 0 200 112" role="img" aria-label="Illustrated map of Singapore with twelve research districts"></svg>
+    <p class="small muted">Pick a district to walk its streets. The map is an illustration, not to scale. District names are real; every resident and statistic is simulated for teaching.</p>
+    <div class="dlist" id="dList"></div>
+  </div>
+  <div class="card" id="districtCard">
     <div class="line"><h2 id="dName"></h2><span class="chip">Simulated data</span></div>
     <p class="muted small" id="dThemes"></p>
     <div class="tiles" id="dTiles"></div>
+    <p class="small muted">Select a home to see who lives there. Select a place such as the polyclinic or MRT station to approach people there. Where you find people decides who you find.</p>
+    <div class="street" id="street"></div>
   </div>
+</section>
+
+<section class="panel" id="p-person">
+  <p class="small crumbs" id="crumbs"></p>
   <div class="card">
-    <h2>Places to recruit</h2>
-    <p class="small muted">Where you find people decides who you find. Each place draws a different crowd.</p>
-    <div class="venues" id="venues"></div>
-    <div id="venueOut" aria-live="polite"></div>
-  </div>
-  <div class="card">
-    <div class="line"><h2>Homes</h2>
-      <div class="field"><select id="hhFilter" aria-label="Housing type"></select></div>
-      <span class="small muted" id="hhCount"></span></div>
-    <p class="small muted">Open a household to see who lives there. Visit a resident's profile to request consent at the door.</p>
-    <div class="hhlist" id="hhList"></div>
+    <div class="line"><h2 id="pName"></h2><span id="pChip"></span>
+      <span class="ptabs" role="tablist"><button id="tabAbout" role="tab">About</button><button id="tabTasks" role="tab">Tasks</button></span></div>
+    <div id="pBody"></div>
   </div>
 </section>
 
@@ -74,25 +67,19 @@
       <div><h3>Consented participants by district</h3><div class="bars" id="distBars"></div></div>
     </div>
   </div>
-  <div id="log" aria-live="polite">Recruit residents from Explore Singapore or the Population registry. Then tick participants below and choose what to do.</div>
+  <div id="log" aria-live="polite">This page is your overview. Open a participant to administer questionnaires and take measurements on their Tasks tab.</div>
   <div class="grid3">
-    <div class="card">
-      <h3>Questionnaire</h3>
-      <div class="checks" id="surveyChecks"></div>
-      <div class="line"><button class="primary" id="surveyGo">Administer to ticked</button><button id="surveyNone">Clear</button></div>
-    </div>
-    <div class="card">
-      <h3>Measurements</h3>
-      <div class="checks" id="measChecks"></div>
-      <div class="line"><button class="primary" id="measGo">Measure ticked</button></div>
-      <p class="small muted">Measurements can be repeated at follow-up visits. Each one is stamped with the study week.</p>
-    </div>
     <div class="card">
       <h3>Groups</h3>
       <div class="line"><select id="grpSet" aria-label="Group to assign"><option value="">No group</option><option>A</option><option>B</option><option>C</option><option>D</option></select><button id="grpGo">Put ticked in group</button></div>
       <div class="line"><select id="grpK" aria-label="Number of groups"><option value="2">2 groups</option><option value="3">3 groups</option><option value="4">4 groups</option></select><button id="grpRand">Randomise ticked</button></div>
+    </div>
+    <div class="card">
       <h3>Programme</h3>
       <div class="line"><select id="progSel" aria-label="Programme"></select><button id="progGo">Enrol ticked</button></div>
+      <p class="small muted">Enrol a whole group here, or one person at a time from their Tasks tab.</p>
+    </div>
+    <div class="card">
       <h3>Study clock</h3>
       <div class="line"><select id="waitSel" aria-label="Time to advance"><option value="1">Advance 1 week</option><option value="4">Advance 4 weeks</option><option value="12">Advance 12 weeks</option></select><button id="waitGo">Advance</button></div>
       <h3>Awaiting response</h3>
@@ -173,9 +160,9 @@
     <h2>How a study works here</h2>
     <ol>
       <li><b>Plan.</b> Choose a question and submit your ethics application.</li>
-      <li><b>Recruit.</b> Draw a random sample from the registry, approach people at a place in a district, or visit homes. Each route reaches different people.</li>
+      <li><b>Recruit.</b> Draw a random sample from the registry, approach people at a place in a district, or visit homes and ask residents one by one. Each route reaches different people.</li>
       <li><b>Get consent.</b> Each adult agrees, declines or does not respond. Everyone you invite stays in your participants file, so you can report a response rate and see who is missing.</li>
-      <li><b>Collect data.</b> In the research lab, tick participants, then administer questionnaire items or take measurements. For a trial, randomise into groups, enrol each group in a programme, advance the study clock and measure again.</li>
+      <li><b>Collect data.</b> Open a participant and use their Tasks tab to administer questionnaire items and take measurements. Your ticked tasks stay ticked as you move to the next participant. For a trial, use the research lab to randomise into groups and enrol each group in a programme, advance the study clock, then measure again.</li>
       <li><b>Export.</b> Download your files from the data repository and analyse them in R.</li>
       <li><b>Save.</b> Your study is kept in this browser. Use Save my study in the data repository to carry it to another device or keep a backup.</li>
     </ol>
@@ -196,7 +183,8 @@
       <li>Some answers are shaded by what people like to say about themselves.</li>
       <li>Every measurement carries error, so a repeat visit gives a slightly different value.</li>
       <li>Not everyone sticks to a programme, and effects build up over weeks.</li>
-      <li>Members of one household resemble each other.</li>
+      <li>Members of one household resemble each other, and friends tend to live nearby.</li>
+      <li>A resident's public record shows only births, marriages, moves and deaths. Schooling, work, health and friendships appear once they consent.</li>
       <li>No result is guaranteed to be statistically significant.</li>
     </ul>
     <p class="banner">Little Red Lab is a simulation. Its residents, households and every number are generated by a statistical model built for teaching. District names are real, but nothing here describes real people or the real districts. The idea is inspired by The Islands, created by Dr Michael Bulmer at the University of Queensland. Little Red Lab is an independent tool with its own model and interface.</p>
@@ -209,4 +197,4 @@
   </div>
 </section>
 </main>
-<dialog id="dlg" aria-label="Resident profile"><div class="prof" id="prof"></div></dialog>
+<dialog id="dlg" aria-label="Details"><div class="prof" id="prof"></div></dialog>

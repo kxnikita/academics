@@ -69,100 +69,146 @@
   ];
   function pickPool(r) { let u = r(); for (const p of POOLS) { if ((u -= p.w) < 0) return p; } return POOLS[0]; }
 
+  const NOW_YEAR = 2027;
+  const CONDOS = ['Selaras Residences', 'The Angsana', 'Parc Meranti', 'Kemuning Heights', 'The Tembusu', 'Saga Gardens'];
+
   function generate(code) {
     const CODE = String(code || 'SOC294').trim().toUpperCase() || 'SOC294';
-    const r = makeRng('lrl|' + CODE);
-    const residents = [], households = [];
+    const r = makeRng('lrl2|' + CODE);
+    const residents = [], households = [], buildings = [];
+    const sx = () => (r() < 0.5 ? 'M' : 'F'), opp = (s) => (s === 'M' ? 'F' : 'M');
+    const ghost = (pool, sex, why) => {
+      const given = r.pick(pool[sex]), sur = pool.sur.length ? r.pick(pool.sur) : '';
+      const name = pool.eth === 'Malay' ? given + (sex === 'M' ? ' bin ' : ' binti ') + r.pick(pool.M) : pool.eth === 'Chinese' ? sur + ' ' + given : given + ' ' + sur;
+      return { ghost: true, given: given, sur: sur, name: name, sex: sex, gone: why || 'died' };
+    };
 
+    /* 1. households and their members */
     for (const d of DISTRICTS) {
-      let seq = 0, landedN = 0;
-      const mk = (age, sex, role, pool, h, hhId) => {
-        seq++;
-        return { id: d.id + '-' + String(seq).padStart(5, '0'), hh: hhId, district: d.id, age: age, sex: sex, role: role, adult: age >= 18, eth: pool.eth, _pool: pool, _h: h };
-      };
+      let seq = 0; const dh = [];
       for (let i = 0; i < HH_PER_DISTRICT; i++) {
         const h = d.wealth + r.norm(0, 0.8);
         const housing = h < -1.3 ? 0 : h < -0.45 ? 1 : h < 0.5 ? 2 : h < 1.2 ? 3 : h < 1.9 ? 4 : 5;
-        const blk = 100 + r.int(0, 59), fl = r.int(2, housing === 4 ? 30 : 16), un = r.int(1, 12);
-        const hhId = housing === 5 ? d.id + '-L' + String(++landedN).padStart(3, '0') + '-' + String(i + 1).padStart(2, '0') : d.id + '-B' + blk + '-' + String(fl).padStart(2, '0') + '-' + String(un).padStart(2, '0') + String.fromCharCode(65 + (i % 26));
-        const place = housing === 5 ? 'Fictional house ' + (10 + i) : 'Fictional Block ' + blk;
-        const pool = pickPool(r), members = [];
-        const sx = () => (r() < 0.5 ? 'M' : 'F');
-        const opp = (s) => (s === 'M' ? 'F' : 'M');
-        const u = r();
-        const flatP = d.flat || 0.04, aloneP = (d.alone || 0.12), coupleP = 0.18, spP = 0.07, threeP = d.three || 0.2;
-        const kids = (pa, n) => { for (let k = 0; k < n; k++) members.push(mk(clamp(Math.round(pa - r.int(24, 38)), 0, 30), sx(), 'child', pool, h, hhId)); };
-        let type;
-        if (u < flatP) {
-          type = 'Flatmates';
-          const n = r.int(2, 4);
-          for (let k = 0; k < n; k++) members.push(mk(clamp(Math.round(r.norm(29, 5)), 21, 48), sx(), 'flatmate', pickPool(r), h + r.norm(0, 0.5), hhId));
-        } else if (u < flatP + aloneP) {
-          type = 'Living alone';
-          members.push(mk(clamp(Math.round(r.norm(52 + d.age * 1.5, 16)), 21, 94), sx(), 'alone', pool, h, hhId));
-        } else if (u < flatP + aloneP + coupleP) {
-          type = 'Couple';
-          const a = clamp(Math.round(r.norm(50 + d.age * 1.5, 16)), 23, 90), s = sx();
-          members.push(mk(a, s, 'head', pool, h, hhId));
-          members.push(mk(clamp(Math.round(a + r.norm(0, 3)), 21, 92), opp(s), 'partner', pool, h, hhId));
-        } else if (u < flatP + aloneP + coupleP + spP) {
-          type = 'Single parent with children';
-          const a = clamp(Math.round(r.norm(42 + d.age * 0.4, 8)), 26, 62);
-          members.push(mk(a, r() < 0.7 ? 'F' : 'M', 'head', pool, h, hhId));
-          kids(a, r.int(1, 2));
-        } else {
-          const three = r() < threeP;
-          type = three ? 'Three generations' : 'Couple with children';
+        const pool = pickPool(r), hh = { district: d.id, housing: housing, mem: [], pool: pool };
+        const mk = (age, sex, role, pl, hv) => { seq++; const p = { id: d.id + '-' + String(seq).padStart(5, '0'), district: d.id, age: age, sex: sex, role: role, adult: age >= 18, eth: pl.eth, _pool: pl, _h: hv, _hh: hh, dad: null, mum: null, spouse: null, kids: [], pu: null }; hh.mem.push(p); return p; };
+        const kids = (pa, n) => { for (let k = 0; k < n; k++) mk(clamp(Math.round(pa - r.int(24, 38)), 0, 30), sx(), 'child', pool, h); };
+        const u = r(), flatP = d.flat || 0.04, aloneP = d.alone || 0.12, coupleP = 0.18, spP = 0.07, threeP = d.three || 0.2;
+        if (u < flatP) { hh.type = 'Flatmates'; const n = r.int(2, 4); for (let k = 0; k < n; k++) mk(clamp(Math.round(r.norm(29, 5)), 21, 48), sx(), 'flatmate', pickPool(r), h + r.norm(0, 0.5)); }
+        else if (u < flatP + aloneP) { hh.type = 'Living alone'; mk(clamp(Math.round(r.norm(52 + d.age * 1.5, 16)), 21, 94), sx(), 'alone', pool, h); }
+        else if (u < flatP + aloneP + coupleP) { hh.type = 'Couple'; const a = clamp(Math.round(r.norm(50 + d.age * 1.5, 16)), 23, 90), s = sx(); mk(a, s, 'head', pool, h); mk(clamp(Math.round(a + r.norm(0, 3)), 21, 92), opp(s), 'partner', pool, h); }
+        else if (u < flatP + aloneP + coupleP + spP) { hh.type = 'Single parent with children'; const a = clamp(Math.round(r.norm(42 + d.age * 0.4, 8)), 26, 62); mk(a, r() < 0.7 ? 'F' : 'M', 'head', pool, h); kids(a, r.int(1, 2)); }
+        else {
+          const three = r() < threeP; hh.type = three ? 'Three generations' : 'Couple with children';
           const a = clamp(Math.round(r.norm(43 + d.age * 0.4, 8)), 26, 62), s = sx();
-          members.push(mk(a, s, 'head', pool, h, hhId));
-          members.push(mk(clamp(Math.round(a + r.norm(0, 3)), 24, 66), opp(s), 'partner', pool, h, hhId));
-          kids(a, r() < 0.3 ? 1 : r() < 0.75 ? 2 : 3);
-          if (three) {
-            const n = r() < 0.5 ? 1 : 2, g = r() < 0.65 ? 'F' : 'M';
-            for (let k = 0; k < n; k++) members.push(mk(clamp(Math.round(a + r.norm(28, 3)), 60, 96), k === 0 ? g : opp(g), 'grand', pool, h, hhId));
-          }
+          mk(a, s, 'head', pool, h); mk(clamp(Math.round(a + r.norm(0, 3)), 24, 66), opp(s), 'partner', pool, h);
+          kids(Math.min(a, hh.mem[1].age + 2), r() < 0.3 ? 1 : r() < 0.75 ? 2 : 3);
+          if (three) { const n = r() < 0.5 ? 1 : 2, g = r() < 0.65 ? 'F' : 'M'; for (let k = 0; k < n; k++) mk(clamp(Math.round(a + r.norm(28, 3)), Math.max(60, a + 21), 99), k === 0 ? g : opp(g), 'grand', pool, h); }
         }
-        /* names */
-        const father = members.find((m) => (m.role === 'head' || m.role === 'partner') && m.sex === 'M') || null;
-        const famSur = pool.sur.length ? r.pick(pool.sur) : '';
-        for (const m of members) {
-          const pl = m._pool, given = r.pick(pl[m.sex]);
-          m.given = given;
-          if (pl.eth === 'Malay') m.name = given + (m.sex === 'M' ? ' bin ' : ' binti ') + (m.role === 'child' ? '§' : m.role === 'head' ? '¤' : r.pick(pl.M));
-          else if (pl.eth === 'Chinese') {
-            const own = m.role === 'flatmate' || (m.sex === 'F' && m.role !== 'child') || (m.role === 'grand' && members[0].sex === 'F');
-            m.name = (own ? r.pick(pl.sur) : famSur) + ' ' + given;
-          } else m.name = given + ' ' + (m.role === 'flatmate' ? r.pick(pl.sur) : famSur);
-        }
-        const gf = members.find((m) => m.role === 'grand' && m.sex === 'M');
-        const lateFather = r.pick(POOLS[1].M), headFather = gf ? gf.given : r.pick(POOLS[1].M);
-        for (const m of members) m.name = m.name.replace('§', father ? father.given : lateFather).replace('¤', headFather);
-        const hh = { id: hhId, district: d.id, housing: housing, place: place, type: type, members: members.map((m) => m.id) };
-        const ctx = {
-          size: members.length, kids: members.filter((m) => m.age < 18).length,
-          partnered: members.some((m) => m.role === 'partner'), school: members.filter((m) => m.role === 'child' && m.age >= 7 && m.age <= 16).sort((a, b) => b.age - a.age)[0] || null
-        };
-        hh.owned = type === 'Flatmates' ? false : housing === 0 ? r() < 0.2 : r() < 0.9;
-        for (const m of members) { m.housing = housing; m.hhSize = members.length; m.hhType = type; if (m.adult) finishAdult(m, d, hh, ctx, CODE); }
-        const adults = members.filter((m) => m.adult);
-        const hhInc = adults.reduce((s, m) => s + m.income, 0);
-        hh.income = hhInc;
-        hh.spend = Math.round((700 + 380 * members.length + 0.5 * hhInc * Math.exp(r.norm(0, 0.15))) / 50) * 50;
-        /* oldest school-age child: the tuition scenario */
-        if (ctx.school) {
-          const parents = members.filter((m) => m.role === 'head' || m.role === 'partner');
-          const pe = parents.reduce((s, m) => s + m.edu, 0) / parents.length;
-          const prior = clamp(62 + 5 * (pe - 2.5) + 2.5 * h + r.norm(0, 10), 15, 99);
-          let tuition = Math.round((180 + 220 * h + 60 * (pe - 2.5) - 4 * (prior - 62) + r.norm(0, 150)) / 10) * 10;
-          if (tuition < 50) tuition = 0;
-          const study = clamp(r1(8 + 0.004 * tuition + 0.05 * (prior - 62) + r.norm(0, 2.5)), 0, 40);
-          const score = clamp(Math.round(18.5 + 0.72 * prior + 0.004 * tuition + 0.25 * (study - 9) + r.norm(0, 6)), 0, 100);
-          hh.child = { id: ctx.school.id, age: ctx.school.age, prior: Math.round(prior), tuition: tuition, study: study, score: score };
-        }
-        households.push(hh);
-        for (const m of members) { delete m._pool; residents.push(m); }
+        hh.owned = hh.type === 'Flatmates' ? false : housing === 0 ? r() < 0.2 : r() < 0.9;
+        dh.push(hh);
       }
+      /* buildings: HDB blocks by flat type, condominium towers, landed houses */
+      let blk = 100 + r.int(1, 9), nCondo = 0, nHouse = 0;
+      const put = (list, size, kind) => {
+        for (let i = 0; i < list.length; i += size) {
+          const chunk = list.slice(i, i + size); let b;
+          if (kind === 'hdb') { blk += r.int(1, 4); b = { id: d.id + '-B' + blk, label: 'Block ' + blk, sub: HOUSING[chunk[0].housing] + 's' }; }
+          else if (kind === 'condo') { b = { id: d.id + '-C' + String.fromCharCode(65 + nCondo), label: CONDOS[(nCondo + DISTRICTS.indexOf(d)) % CONDOS.length], sub: 'Condominium' }; nCondo++; }
+          else { nHouse++; b = { id: d.id + '-H' + String(nHouse).padStart(2, '0'), label: 'House ' + (2 * nHouse + r.int(0, 1)), sub: 'Landed house' }; }
+          b.kind = kind; b.district = d.id; b.type = chunk[0].housing; b.hhs = [];
+          chunk.forEach((hh, j) => {
+            if (kind === 'landed') { hh.id = b.id; hh.unit = ''; }
+            else { const fl = 2 + j * (kind === 'condo' ? 3 : 2) + r.int(0, 1), un = 100 + r.int(1, 60); hh.unit = '#' + String(fl).padStart(2, '0') + '-' + un; hh.id = b.id + '-' + String(fl).padStart(2, '0') + '-' + un; }
+            hh.place = b.label; hh.building = b.id; b.hhs.push(hh.id);
+          });
+          buildings.push(b);
+        }
+      };
+      for (let t = 0; t < 4; t++) put(dh.filter((x) => x.housing === t), 8, 'hdb');
+      put(dh.filter((x) => x.housing === 4), 10, 'condo');
+      put(dh.filter((x) => x.housing === 5), 1, 'landed');
+      dh.forEach((hh) => { hh.mem.forEach((m) => { m.hh = hh.id; }); households.push(hh); });
     }
+
+    /* 2. family ties inside each household, and the parent units that other adults can be linked to */
+    const units = [];
+    households.forEach((hh, i) => {
+      const ms = hh.mem, head = ms.find((m) => m.role === 'head'), partner = ms.find((m) => m.role === 'partner');
+      const gr = ms.filter((m) => m.role === 'grand'), ch = ms.filter((m) => m.role === 'child');
+      const by = (list, s) => list.find((m) => m && m.sex === s) || null;
+      if (head && partner) { head.spouse = partner.id; partner.spouse = head.id; }
+      if (head) {
+        const par = [head, partner], u = { key: 'H:' + i, dad: by(par, 'M'), mum: by(par, 'F'), hh: hh, cap: ch.length ? r.int(0, 1) : r.int(0, 3) };
+        if (!u.dad) u.gd = ghost(hh.pool, 'M', r() < 0.3 ? 'died' : 'away'); if (!u.mum) u.gm = ghost(hh.pool, 'F', r() < 0.3 ? 'died' : 'away');
+        ch.forEach((c) => { c.dad = u.dad || u.gd; c.mum = u.mum || u.gm; c.pu = u.key; });
+        units.push(u);
+        if (gr.length) { const g = { key: 'G:' + i, dad: by(gr, 'M'), mum: by(gr, 'F'), hh: hh, cap: r.int(0, 2) }; if (!g.dad) g.gd = ghost(hh.pool, 'M'); if (!g.mum) g.gm = ghost(hh.pool, 'F'); head.dad = g.dad || g.gd; head.mum = g.mum || g.gm; head.pu = g.key; if (g.dad && g.mum) { g.dad.spouse = g.mum.id; g.mum.spouse = g.dad.id; } units.push(g); }
+      } else if (ms[0].role === 'alone' && ms[0].age >= 45) {
+        const a = ms[0], u = { key: 'A:' + i, dad: a.sex === 'M' ? a : null, mum: a.sex === 'F' ? a : null, hh: hh, cap: r.int(0, 3) };
+        if (!u.dad) u.gd = ghost(hh.pool, 'M'); else u.gm = ghost(hh.pool, 'F');
+        units.push(u);
+      }
+    });
+    /* 3. link adults to living parents elsewhere, where ages and background fit */
+    const all = []; households.forEach((hh) => hh.mem.forEach((m) => all.push(m)));
+    const byIdTmp = {}; all.forEach((m) => { byIdTmp[m.id] = m; });
+    const seekers = all.filter((m) => m.adult && !m.dad && !m.mum);
+    for (let i = seekers.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = seekers[i]; seekers[i] = seekers[j]; seekers[j] = t; }
+    for (const s of seekers) {
+      const pl = s.age < 35 ? 0.75 : s.age < 50 ? 0.55 : s.age < 62 ? 0.3 : s.age < 72 ? 0.1 : 0;
+      let u = null;
+      if (r() < pl) {
+        const sp = s.spouse ? byIdTmp[s.spouse] : null;
+        const ok = units.filter((x) => x.cap > 0 && x.hh !== s._hh && x.hh.pool.eth === s.eth && (!sp || sp.pu !== x.key) && (!x.mum || (x.mum.age - s.age >= 20 && x.mum.age - s.age <= 40)) && (!x.dad || (x.dad.age - s.age >= 21 && x.dad.age - s.age <= 46)) && x.dad !== s && x.mum !== s);
+        const near = ok.filter((x) => x.hh.district === s.district);
+        const from = near.length && r() < 0.55 ? near : ok;
+        if (from.length) u = r.pick(from);
+      }
+      if (u) { u.cap--; s.dad = u.dad || u.gd; s.mum = u.mum || u.gm; s.pu = u.key; }
+      else { const away = s.age < 45 && r() < 0.25; s.dad = ghost(s._pool, 'M', away ? 'away' : 'died'); s.mum = ghost(s._pool, 'F', away ? 'away' : s.age < 50 && r() < 0.3 ? 'away' : 'died'); }
+    }
+    all.forEach((m) => { [m.dad, m.mum].forEach((par) => { if (par && !par.ghost) par.kids.push(m.id); }); });
+    /* 4. names, oldest first so that surnames and patronyms follow the father */
+    all.slice().sort((a, b) => b.age - a.age).forEach((m) => {
+      const pl = m._pool, f = m.dad; m.given = r.pick(pl[m.sex]);
+      if (f && f.given === m.given) m.given = r.pick(pl[m.sex]);
+      if (pl.eth === 'Malay') { m.sur = ''; m.name = m.given + (m.sex === 'M' ? ' bin ' : ' binti ') + (f ? f.given : r.pick(pl.M)); }
+      else { m.sur = f && f.sur ? f.sur : r.pick(pl.sur); m.name = pl.eth === 'Chinese' ? m.sur + ' ' + m.given : m.given + ' ' + m.sur; }
+    });
+    all.forEach((m) => { [m.dad, m.mum].forEach((g) => { if (g && g.ghost && g.gone === 'died' && !g.year) g.year = clamp(NOW_YEAR - m.age + r.int(8, Math.max(9, m.age + 20)), NOW_YEAR - m.age + 1, NOW_YEAR - 1); }); });
+    /* 5. individual characteristics */
+    households.forEach((hh) => {
+      const members = hh.mem, d = DISTRICTS.find((x) => x.id === hh.district);
+      const ctx = { size: members.length, kids: members.filter((m) => m.age < 18).length, partnered: members.some((m) => m.role === 'partner'), school: members.filter((m) => m.role === 'child' && m.age >= 7 && m.age <= 16).sort((a, b) => b.age - a.age)[0] || null };
+      const h = members[0]._h;
+      for (const m of members) { m.housing = hh.housing; m.hhSize = members.length; m.hhType = hh.type; if (m.adult) finishAdult(m, d, hh, ctx, CODE); }
+      const hhInc = members.filter((m) => m.adult).reduce((s, m) => s + m.income, 0);
+      hh.income = hhInc;
+      hh.spend = Math.round((700 + 380 * members.length + 0.5 * hhInc * Math.exp(r.norm(0, 0.15))) / 50) * 50;
+      if (ctx.school) {
+        const parents = members.filter((m) => m.role === 'head' || m.role === 'partner');
+        const pe = parents.reduce((s, m) => s + m.edu, 0) / parents.length;
+        const prior = clamp(62 + 5 * (pe - 2.5) + 2.5 * h + r.norm(0, 10), 15, 99);
+        let tuition = Math.round((180 + 220 * h + 60 * (pe - 2.5) - 4 * (prior - 62) + r.norm(0, 150)) / 10) * 10;
+        if (tuition < 50) tuition = 0;
+        const study = clamp(r1(8 + 0.004 * tuition + 0.05 * (prior - 62) + r.norm(0, 2.5)), 0, 40);
+        const score = clamp(Math.round(18.5 + 0.72 * prior + 0.004 * tuition + 0.25 * (study - 9) + r.norm(0, 6)), 0, 100);
+        hh.child = { id: ctx.school.id, age: ctx.school.age, prior: Math.round(prior), tuition: tuition, study: study, score: score };
+      }
+      hh.members = members.map((m) => m.id);
+    });
+    /* 6. friendships between adults of similar age, mostly within a district */
+    const ad = all.filter((m) => m.adult); ad.forEach((m) => { m.fl = []; m._want = Math.min(m.friends, 7); });
+    const byD = {}; ad.forEach((m) => { (byD[m.district] = byD[m.district] || []).push(m); });
+    ad.forEach((m) => {
+      for (let t = 0; t < 40 && m.fl.length < m._want; t++) {
+        const c = r() < 0.8 ? r.pick(byD[m.district]) : r.pick(ad);
+        if (c === m || c.hh === m.hh || Math.abs(c.age - m.age) > 12 || c.fl.length >= c._want || m.fl.indexOf(c.id) >= 0 || c.pu && c.pu === m.pu) continue;
+        m.fl.push(c.id); c.fl.push(m.id);
+      }
+    });
+    households.forEach((hh) => { delete hh.mem; delete hh.pool; });
+    all.forEach((m) => { delete m._pool; delete m._hh; delete m._h; delete m._want; const fix = (g) => (g ? (g.ghost ? g : { id: g.id }) : null); m.dad = fix(m.dad); m.mum = fix(m.mum); residents.push(m); });
 
     function finishAdult(p, d, hh, ctx, CODE) {
       const q = makeRng(CODE + '|' + p.id), n = () => q.norm(), h = p._h, age = p.age;
@@ -239,7 +285,8 @@
       const sleepq = 6.5 + 0.9 * (p.sleep - 7) - 0.08 * (stress - 16) - 0.012 * cx - 0.15 * (p.noiseHome - 3) + 1.2 * n();
       const wellbeing = 58 + 5 * (p.lifeSat - 6.7) - 2.5 * (lonely - 4.6) + 1.0 * (p.greenVisits - 1.5) + 9 * n();
       p.base = { steps: steps, height: height, bmi: bmi, stress: stress, sbp: sbp, dbp: dbp, chol: chol, glucose: glucose, sleepq: sleepq, wellbeing: wellbeing, hr: 72 - 1.2 * p.exercise + 0.05 * (age - 40) + 7 * n() };
-      p.chronic = (sbp > 138 && q() < 0.7 ? 1 : 0) + (glucose > 7 && q() < 0.75 ? 1 : 0) + (chol > 6.2 && q() < 0.6 ? 1 : 0);
+      p.cond = { htn: sbp > 138 && q() < 0.7, dm: glucose > 7 && q() < 0.75, chol: chol > 6.2 && q() < 0.6 };
+      p.chronic = (p.cond.htn ? 1 : 0) + (p.cond.dm ? 1 : 0) + (p.cond.chol ? 1 : 0);
       p.missed = p.chronic > 0 ? clamp(Math.round(1.2 - 0.8 * consc + n()), 0, 7) : null;
       p.gpVisits = clamp(Math.round(1.5 + 1.6 * p.chronic + 0.03 * (age - 40) + 1.3 * n()), 0, 20);
       p.adh = logistic(0.4 + 0.9 * consc - 0.02 * hx);
@@ -254,12 +301,78 @@
       p.smokerReported = p.smoker && q() < 0.25 ? false : p.smoker;
       p.exerciseReported = clamp(p.exercise + (q() < 0.3 ? 1 : 0), 0, 7);
       p.bioSeed = q();
-      delete p._h;
     }
 
     const byId = {}; for (const p of residents) byId[p.id] = p;
     const hhById = {}; for (const hh of households) hhById[hh.id] = hh;
-    return { code: CODE, districts: DISTRICTS, households: households, residents: residents, byId: byId, hhById: hhById };
+    const bById = {}; for (const b of buildings) bById[b.id] = b;
+    return { code: CODE, districts: DISTRICTS, households: households, residents: residents, buildings: buildings, byId: byId, hhById: hhById, bById: bById };
+  }
+
+  /* ---- family and life history ---- */
+  const kin = (w, ref) => (ref && ref.id ? w.byId[ref.id] : null);
+  function siblings(p, w) {
+    if (!p.pu) return [];
+    return w.residents.filter((m) => m.pu === p.pu && m.id !== p.id);
+  }
+  function marriageYear(a, b, w) {
+    const q = makeRng(w.code + '|m|' + [a.id, b.id].sort().join('+'));
+    const ks = a.kids.filter((k) => b.kids.indexOf(k) >= 0).map((k) => NOW_YEAR - w.byId[k].age);
+    let y = ks.length ? Math.min.apply(null, ks) - q.int(1, 4) : NOW_YEAR - q.int(1, Math.max(1, Math.min(a.age, b.age) - 23));
+    return clamp(y, NOW_YEAR - Math.min(a.age, b.age) + 20, NOW_YEAR);
+  }
+  const friendYear = (a, b, w) => { const q = makeRng(w.code + '|f|' + [a.id, b.id].sort().join('+')); const lo = NOW_YEAR - Math.min(a.age, b.age) + 6; return q.int(Math.min(lo, NOW_YEAR - 1), NOW_YEAR - 1); };
+  const an = (s) => (/^[aeiou]/i.test(s) ? 'an ' : 'a ') + (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+  /* full = false gives the public record; full = true adds what a consenting participant tells you */
+  function history(p, w, full) {
+    const q = makeRng(w.code + '|hist|' + p.id), Y = NOW_YEAR, by = Y - p.age, ev = [];
+    const add = (y, s, id, tail) => { y = Math.round(y); if (y >= by && y <= Y) ev.push({ y: y, s: s, id: id || null, tail: tail || '' }); };
+    const dn = (id) => DISTRICTS.find((x) => x.id === id).name, here = dn(p.district);
+    const moved = p.adult && p.years > 0 && p.years < p.age;
+    add(by, 'Born in ' + (moved ? dn(q.pick(DISTRICTS.filter((x) => x.id !== p.district && !x.isNew)).id) : DISTRICTS.find((x) => x.id === p.district).isNew && p.age > 4 ? dn(q.pick(DISTRICTS.filter((x) => !x.isNew)).id) : here));
+    if (moved) add(Y - p.years, 'Moved to ' + here);
+    const sp = p.spouse ? w.byId[p.spouse] : null;
+    if (sp) add(marriageYear(p, sp, w), 'Married ', sp.id);
+    p.kids.forEach((k) => add(Y - w.byId[k].age, '', k, ' born'));
+    [[p.dad, 'Father'], [p.mum, 'Mother']].forEach((x) => { if (x[0] && x[0].ghost && x[0].gone === 'died') add(x[0].year, x[1] + ' ' + x[0].name + ' died'); });
+    if (!p.adult) { if (p.age >= 7) add(by + 7, 'Started primary school'); if (p.age >= 13) add(by + 13, 'Started secondary school'); }
+    if (full && p.adult) {
+      const ns = p.sex === 'M' && p.age <= 77 ? 2 : 0;
+      add(by + 7, 'Started primary school');
+      let end = 12;
+      if (p.edu >= 1) { add(by + 13, 'Started secondary school'); end = 17; }
+      if (p.edu === 0) add(by + 12, 'Left school after primary');
+      if (p.edu === 2) { add(by + 17, 'Started post-secondary studies'); end = 19; }
+      if (p.edu === 3) { add(by + 17, 'Started a polytechnic diploma'); end = 20; }
+      if (ns && p.edu < 4) { const e = Math.max(18, end); if (p.age >= e) add(by + e, 'Enlisted for National Service'); end = e + 2; }
+      if (p.edu >= 4) { if (ns && p.age >= 18) add(by + 18, 'Enlisted for National Service'); add(by + 19 + ns, 'Started university'); end = 23 + ns; add(by + end, 'Graduated with a degree'); }
+      if (p.edu === 5) { const g = end + q.int(1, 6); add(by + g, 'Completed a postgraduate degree'); }
+      if (p.emp !== 'student' && p.age > end) {
+        const ws = by + end, pool = JOBS[p.edu].concat(JOBS[Math.max(0, p.edu - 1)]);
+        const retY = p.emp === 'retired' ? by + Math.min(p.age, q.int(58, 67)) : null;
+        const stop = retY || Y, n = Math.min(q.int(0, 3), Math.max(0, stop - ws - 1));
+        const ys = []; for (let i = 0; i < n; i++) ys.push(q.int(ws + 1, stop - 1)); ys.sort((a, b) => a - b);
+        const working = p.emp === 'ft' || p.emp === 'pt' || p.emp === 'self';
+        const jobs = []; for (let i = 0; i <= n; i++) jobs.push(q.pick(pool)); if (working) jobs[n] = p.job;
+        add(ws, 'Started work as ' + an(jobs[0]));
+        ys.forEach((y, i) => { if (q() < 0.2) add(y, 'Out of work for several months'); add(y, 'Changed jobs to work as ' + an(jobs[i + 1])); });
+        if (retY) add(retY, 'Retired');
+        if (p.emp === 'home') add(p.kids.length ? Y - Math.max.apply(null, p.kids.map((k) => w.byId[k].age)) : q.int(ws + 1, Y), 'Left paid work to look after the family');
+        if (p.emp === 'unemp') add(Y - q.int(0, 2), 'Lost a job and started looking for work');
+        if (p.emp === 'pt' && p.age < 62) add(q.int(Math.max(ws, Y - 8), Y), 'Moved to part-time hours');
+      }
+      const st = by + q.int(16, 24);
+      if (p.smokerReported) { add(st, 'Started smoking'); if (q() < 0.5 && Y - st > 6) { const qy = q.int(st + 2, Y - 3); add(qy, 'Quit smoking'); add(qy + q.int(0, 2), 'Started smoking again'); } }
+      else if (q() < 0.2 && p.age > 26) { add(st, 'Started smoking'); add(q.int(st + 1, Y), 'Quit smoking'); }
+      const dx = (flag, label) => { if (flag) add(Y - q.int(1, Math.max(1, Math.min(15, p.age - 30))), 'Diagnosed with ' + label); };
+      dx(p.cond.htn, 'high blood pressure'); dx(p.cond.dm, 'diabetes'); dx(p.cond.chol, 'high cholesterol');
+      const adm = (q() < 0.3 ? 1 : 0) + (p.age > 60 && q() < 0.4 ? 1 : 0);
+      for (let i = 0; i < adm; i++) add(q.int(by + 5, Y), 'Admitted to hospital for ' + q.pick(['dengue fever', 'a fractured wrist', 'appendicitis', 'pneumonia', 'a knee operation', 'a gallbladder operation']) + ', then discharged');
+      if (p.volunteer) add(Y - q.int(1, Math.min(12, Math.max(1, p.age - 17))), 'Started volunteering in the community');
+      p.fl.forEach((f) => add(friendYear(p, w.byId[f], w), 'Became friends with ', f));
+    }
+    ev.sort((a, b) => a.y - b.y);
+    return ev.map((e) => ({ y: e.y, age: e.y - by, s: e.s, id: e.id, tail: e.tail }));
   }
 
   /* ---- questionnaire items: one stable answer per resident ---- */
@@ -408,7 +521,7 @@
   }
 
   root.LRL = {
-    generate: generate, answer: answer, measure: measure, progEffect: progEffect, withdrawProb: withdrawProb, makeRng: makeRng, hashU: hashU,
+    generate: generate, history: history, siblings: siblings, kin: kin, NOW_YEAR: NOW_YEAR, answer: answer, measure: measure, progEffect: progEffect, withdrawProb: withdrawProb, makeRng: makeRng, hashU: hashU,
     relation: relation, bio: bio, parentOf: parentOf,
     DISTRICTS: DISTRICTS, HOUSING: HOUSING, EDU: EDU, EMP: EMP,
     SURVEY: SURVEY, MEASURES: MEASURES, PROGRAMMES: PROGRAMMES, VENUES: VENUES,

@@ -5,20 +5,23 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const KEY = (c) => 'little-red-lab-v1:' + c;
-  const TABS = ['explore', 'registry', 'lab', 'ethics', 'data', 'journal', 'guide'];
+  const KEY = (c) => 'little-red-lab-v2:' + c;
+  const TABS = ['explore', 'person', 'registry', 'lab', 'ethics', 'data', 'journal', 'guide'];
   const STATUS = { consented: ['Consented', 'yes'], declined: ['Declined', 'no'], unavailable: ['Awaiting response', 'wait'], withdrawn: ['Withdrew', 'wait'] };
   const VIA = { register: 'Registry letter', door: 'Home visit' };
-  let W, S, adults, curD = 'TGH', regPage = 0, dl = null;
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let W, S, adults, curD = 'TGH', curP = null, curTab = 'about', regPage = 0, dl = null, taskMsg = '';
   const sel = new Set();
 
   function gauss() { let u = 0; while (u === 0) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); }
+  function blank(code) { return { code: code, ethics: null, week: 0, parts: {}, order: [], records: [], diary: [], proto: { q: [], m: [] } }; }
   function load(code) {
     W = L.generate(code); S = null;
     try { S = JSON.parse(localStorage.getItem(KEY(W.code))); } catch (e) { S = null; }
-    if (!S || !S.parts) S = { code: W.code, ethics: null, week: 0, parts: {}, order: [], records: [], diary: [] };
+    if (!S || !S.parts) S = blank(W.code);
+    if (!S.proto) S.proto = { q: [], m: [] };
     adults = W.residents.filter((p) => p.adult);
-    sel.clear(); regPage = 0;
+    sel.clear(); regPage = 0; curP = null;
     try { localStorage.setItem('little-red-lab-code', W.code); } catch (e) { /* storage unavailable */ }
   }
   function save() { try { localStorage.setItem(KEY(W.code), JSON.stringify(S)); } catch (e) { /* storage unavailable */ } }
@@ -27,18 +30,20 @@
   const dOf = (id) => W.districts.find((d) => d.id === id);
   const viaLabel = (v) => VIA[v] || (L.VENUE_BY[v] ? L.VENUE_BY[v].label : v);
   const count = (st) => S.order.filter((id) => S.parts[id].status === st).length;
+  const simDate = () => { const d = new Date(Date.UTC(L.NOW_YEAR, 0, 4) + S.week * 7 * 864e5); return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
   const chip = (p) => {
     if (!p.adult) return '<span class="chip">Under 18</span>';
     const part = S.parts[p.id];
     return part ? '<span class="chip ' + STATUS[part.status][1] + '">' + STATUS[part.status][0] + '</span>' : '<span class="chip">Not contacted</span>';
   };
+  const plink = (p) => '<button class="link" data-prof="' + p.id + '">' + esc(p.name) + '</button>';
 
   /* ---------- recruiting ---------- */
   function needEthics(where) {
     if (S.ethics) return true;
     const msg = 'Submit your ethics application before recruiting anyone.';
     if (where) where.textContent = msg;
-    location.hash = 'ethics'; $('#ethMsg').textContent = msg;
+    closeDlg(); location.hash = 'ethics'; $('#ethMsg').textContent = msg;
     return false;
   }
   function invite(p, via) {
@@ -48,55 +53,109 @@
     let status;
     if (!venue && Math.random() < (part ? 0.4 : p.pAway)) status = 'unavailable';
     else status = p.uConsent < p.pConsent * (venue ? venue.mult : 1) ? 'consented' : 'declined';
-    if (!part) { part = { status: status, via: via, group: '', prog: null, contacts: 0, answers: {}, week: S.week, attempts: 1 }; S.parts[p.id] = part; S.order.push(p.id); }
+    if (!part) { part = { status: status, via: via, group: '', prog: null, contacts: 0, answers: {}, week: S.week, attempts: 1, last: null }; S.parts[p.id] = part; S.order.push(p.id); }
     else { part.status = status; part.attempts++; }
     return status;
   }
   function tally(list) { const t = { consented: 0, declined: 0, unavailable: 0 }; list.forEach((s) => { t[s]++; }); return t.consented + ' consented, ' + t.declined + ' declined' + (t.unavailable ? ', ' + t.unavailable + ' awaiting response' : ''); }
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 
-  /* ---------- header ---------- */
   function renderHeader() {
-    $('#stats').innerHTML = 'Class code <b>' + esc(W.code) + '</b><span>Study week <b>' + S.week + '</b></span><span>Consented <b>' + count('consented') + '</b></span><span>Records <b>' + S.records.filter((r) => r.kind === 'measurement').length + '</b></span>';
+    $('#stats').innerHTML = 'Class code <b>' + esc(W.code) + '</b><span>Simulated date <b>' + simDate() + '</b></span><span>Study week <b>' + S.week + '</b></span><span>Consented <b>' + count('consented') + '</b></span>';
   }
 
-  /* ---------- explore ---------- */
-  const PX = (lon) => ((lon - 103.59) / 0.47) * 200, PY = (lat) => ((1.48 - lat) / 0.263) * 112;
-  const COAST = [[103.605, 1.262], [103.618, 1.318], [103.655, 1.372], [103.698, 1.438], [103.742, 1.447], [103.79, 1.458], [103.83, 1.469], [103.868, 1.44], [103.912, 1.424], [103.952, 1.388], [103.99, 1.396], [104.035, 1.388], [104.042, 1.35], [104.002, 1.318], [103.93, 1.303], [103.872, 1.284], [103.842, 1.262], [103.782, 1.268], [103.722, 1.298], [103.672, 1.296], [103.642, 1.242]];
+  /* ---------- illustrated map ---------- */
+  const PX = (lon) => ((lon - 103.59) / 0.5) * 200, PY = (lat) => ((1.48 - lat) / 0.28) * 112;
+  const COAST = [[103.638, 1.215], [103.615, 1.25], [103.607, 1.29], [103.62, 1.325], [103.65, 1.345], [103.665, 1.385], [103.68, 1.412], [103.705, 1.438], [103.73, 1.448], [103.755, 1.445], [103.77, 1.452], [103.8, 1.463], [103.82, 1.47], [103.84, 1.467], [103.855, 1.44], [103.87, 1.422], [103.885, 1.418], [103.905, 1.422], [103.925, 1.405], [103.945, 1.39], [103.965, 1.385], [103.985, 1.392], [104.005, 1.385], [104.035, 1.36], [104.04, 1.33], [104.02, 1.315], [103.985, 1.312], [103.95, 1.308], [103.915, 1.3], [103.885, 1.292], [103.87, 1.275], [103.85, 1.265], [103.825, 1.262], [103.8, 1.27], [103.77, 1.285], [103.75, 1.3], [103.725, 1.305], [103.7, 1.31], [103.67, 1.305], [103.65, 1.275], [103.655, 1.235]].map((c) => [PX(c[0]), PY(c[1])]);
+  function smooth(pts) {
+    const n = pts.length; let d = 'M' + pts[0][0].toFixed(1) + ' ' + pts[0][1].toFixed(1);
+    for (let i = 0; i < n; i++) { const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n]; d += 'C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1); }
+    return d + 'Z';
+  }
+  function inside(x, y) { let c = false; for (let i = 0, j = COAST.length - 1; i < COAST.length; j = i++) { const a = COAST[i], b = COAST[j]; if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  let mapArt = null;
+  function buildMapArt() {
+    const q = L.makeRng('little-red-map'), land = smooth(COAST);
+    const ell = (lon, lat, rx, ry, rot, fill) => '<ellipse cx="' + PX(lon).toFixed(1) + '" cy="' + PY(lat).toFixed(1) + '" rx="' + rx + '" ry="' + ry + '" transform="rotate(' + rot + ' ' + PX(lon).toFixed(1) + ' ' + PY(lat).toFixed(1) + ')" fill="' + fill + '"></ellipse>';
+    let s = '<defs><clipPath id="landclip"><path d="' + land + '"></path></clipPath><linearGradient id="seag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f7f9f"></stop><stop offset="1" stop-color="#3b6685"></stop></linearGradient></defs>';
+    s += '<rect x="0" y="0" width="200" height="112" fill="url(#seag)"></rect>';
+    s += '<path d="' + land + '" fill="none" stroke="#7fa8c2" stroke-width="3.2" stroke-opacity="0.45"></path>';
+    /* offshore islands */
+    s += ell(103.705, 1.262, 12, 5, -8, '#cfc8ae') + ell(103.83, 1.249, 7, 2.3, -6, '#b9cf9a') + ell(103.962, 1.413, 13, 3.2, -8, '#a9c78c') + ell(104.052, 1.412, 9, 8, 0, '#a9c78c');
+    s += '<path d="' + land + '" fill="#ebe3c8" stroke="#f7f2df" stroke-width="0.8"></path><g clip-path="url(#landclip)">';
+    /* forest, farmland and built-up washes */
+    s += ell(103.8, 1.378, 15, 13, 0, '#9cc084') + ell(103.69, 1.385, 12, 14, 20, '#a9c78c') + ell(103.775, 1.352, 6, 5, 0, '#8fb878') + ell(103.72, 1.43, 14, 6, -10, '#b7d096') + ell(103.99, 1.36, 14, 9, 0, '#dcd3b4') + ell(103.64, 1.28, 12, 22, 12, '#d6cdb2') + ell(103.85, 1.3, 16, 8, -8, '#e6d2bd') + ell(103.9, 1.37, 20, 12, -12, '#efe6cc');
+    /* reservoirs */
+    [[103.83, 1.345, 4, 2, -20], [103.805, 1.4, 5, 2.2, 25], [103.742, 1.428, 4.5, 2, -30], [103.866, 1.288, 3.2, 1.6, -30], [103.925, 1.342, 2.8, 1.4, 0], [103.79, 1.372, 3.6, 1.5, 60]].forEach((r) => { s += ell(r[0], r[1], r[2], r[3], r[4], '#6fa3c4'); });
+    /* little trees and housing blocks */
+    const greens = [[103.8, 1.378, 0.045], [103.69, 1.385, 0.04], [103.72, 1.43, 0.035], [103.775, 1.352, 0.02]];
+    let trees = '', blocks = '';
+    for (let i = 0; i < 260; i++) { const g = greens[i % greens.length], lon = g[0] + q.norm(0, g[2] / 1.7), lat = g[1] + q.norm(0, g[2] / 2.2), x = PX(lon), y = PY(lat); if (inside(x, y)) trees += '<path d="M' + x.toFixed(1) + ' ' + (y - 1.5).toFixed(1) + 'l1.1 2.2h-2.2z" fill="' + (i % 3 ? '#5f9a5a' : '#4b8650') + '"></path>'; }
+    W.districts.forEach((d) => { for (let i = 0; i < 16; i++) { const x = PX(d.lon) + q.norm(0, 4.2), y = PY(d.lat) + q.norm(0, 3); if (inside(x, y) && Math.hypot(x - PX(d.lon), y - PY(d.lat)) > 2.6) blocks += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + (0.9 + q() * 0.8).toFixed(1) + '" height="' + (1.2 + q() * 1.4).toFixed(1) + '" fill="' + ['#d98e7c', '#c9a27e', '#e0b9a0', '#b9c2c9'][i % 4] + '" stroke="#8a6f62" stroke-width="0.15"></rect>'; } });
+    s += trees + blocks + '</g>';
+    s += '<text class="ttl" x="6" y="11">SINGAPORE</text><text class="isl" x="' + PX(103.685).toFixed(1) + '" y="' + (PY(1.262) + 8.5).toFixed(1) + '">Jurong Island</text><text class="isl" x="' + (PX(103.83) - 5).toFixed(1) + '" y="' + (PY(1.249) + 5.5).toFixed(1) + '">Sentosa</text><text class="isl" x="' + (PX(103.962) - 7).toFixed(1) + '" y="' + (PY(1.413) - 4.6).toFixed(1) + '">Pulau Ubin</text><text class="isl" x="' + (PX(104.052) - 8).toFixed(1) + '" y="' + (PY(1.412) + 12).toFixed(1) + '">Pulau Tekong</text>';
+    return s;
+  }
   function renderMap() {
-    let s = '<rect class="sea" x="0" y="0" width="200" height="112" rx="6"></rect><polygon class="land" points="' + COAST.map((c) => PX(c[0]).toFixed(1) + ',' + PY(c[1]).toFixed(1)).join(' ') + '"></polygon>';
+    if (!mapArt) mapArt = buildMapArt();
+    let s = mapArt;
     for (const d of W.districts) {
       const x = PX(d.lon), y = PY(d.lat);
-      s += '<g class="d' + (d.id === curD ? ' on' : '') + '" data-d="' + d.id + '" tabindex="0" role="button" aria-label="' + esc(d.name) + '"><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2"></circle><text x="' + (x + d.lx).toFixed(1) + '" y="' + (y + d.ly).toFixed(1) + '" text-anchor="' + d.la + '">' + esc(d.name) + '</text></g>';
+      s += '<g class="d' + (d.id === curD ? ' on' : '') + '" data-d="' + d.id + '" tabindex="0" role="button" aria-label="' + esc(d.name) + '"><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.4"></circle><text x="' + (x + d.lx * 0.9).toFixed(1) + '" y="' + (y + d.ly).toFixed(1) + '" text-anchor="' + d.la + '">' + esc(d.name.toUpperCase()) + '</text></g>';
     }
     $('#map').innerHTML = s;
     $('#dList').innerHTML = W.districts.map((d) => '<button data-d="' + d.id + '" aria-pressed="' + (d.id === curD) + '"><b>' + esc(d.name) + '</b><span class="small muted">' + esc(d.themes) + '</span></button>').join('');
   }
+
+  /* ---------- drawn buildings ---------- */
+  const SV = (inner) => '<svg viewBox="0 0 120 96" aria-hidden="true">' + inner + '<rect x="0" y="92" width="120" height="4" fill="#9db07f"></rect></svg>';
+  const OUT = 'stroke="#5c5450" stroke-width="1"';
+  const tree = (x, y, sc) => '<g transform="translate(' + x + ' ' + y + ') scale(' + (sc || 1) + ')"><rect x="-1" y="-8" width="2" height="8" fill="#7a5b43"></rect><circle cx="0" cy="-13" r="7" fill="#6f9f5d"></circle><circle cx="-4" cy="-9" r="4.5" fill="#5f9152"></circle><circle cx="4" cy="-10" r="4.5" fill="#7dab67"></circle></g>';
+  const wins = (x, y, cols, rows, w, h, gx, gy, fill) => { let s = ''; for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) s += '<rect x="' + (x + i * gx) + '" y="' + (y + j * gy) + '" width="' + w + '" height="' + h + '" fill="' + fill + '"></rect>'; return s; };
+  const ART = {
+    hdb: (b) => { const c = ['#e9c9a8', '#d9d2c3', '#c9d6c2', '#e6d3b0', '#cfd6e0'][b.n % 5], a = ['#c1121f', '#2f7e8f', '#d08a1e', '#5a7fb5', '#6b8f4e'][(b.n >> 1) % 5], tall = 46 + b.type * 8; const y = 92 - tall; return SV(tree(12, 92, 0.9) + '<rect x="22" y="' + y + '" width="84" height="' + tall + '" fill="' + c + '" ' + OUT + '></rect><rect x="22" y="' + y + '" width="9" height="' + tall + '" fill="' + a + '"></rect>' + wins(35, y + 6, 8, Math.floor((tall - 18) / 8), 6, 4, 8.6, 8, '#6f8799') + '<rect x="31" y="80" width="75" height="12" fill="#f4efe6"></rect>' + [38, 52, 66, 80, 94].map((x) => '<rect x="' + x + '" y="80" width="3" height="12" fill="' + c + '" ' + OUT + '></rect>').join('') + '<text x="26.5" y="' + (y + 26) + '" transform="rotate(-90 26.5 ' + (y + 26) + ')" font-size="7" font-weight="700" fill="#fff" font-family="sans-serif">' + b.label.replace('Block ', '') + '</text>'); },
+    condo: (b) => SV(tree(104, 92, 1) + '<rect x="18" y="14" width="30" height="78" rx="2" fill="#bcd3dc" ' + OUT + '></rect><rect x="56" y="26" width="30" height="66" rx="2" fill="#c8dbe2" ' + OUT + '></rect>' + wins(22, 19, 3, 9, 6, 5, 8, 8, '#7fa6bb') + wins(60, 31, 3, 7, 6, 5, 8, 8, '#7fa6bb') + '<rect x="18" y="12" width="30" height="3" fill="#5c7f8f"></rect><rect x="56" y="24" width="30" height="3" fill="#5c7f8f"></rect><ellipse cx="100" cy="90" rx="12" ry="2.5" fill="#6fb3d1"></ellipse>'),
+    landed: (b) => { const c = ['#f0e2c8', '#e8d0c0', '#dfe6dc'][b.n % 3], rf = ['#a5482f', '#7c5a44', '#5e6f78'][b.n % 3]; return SV(tree(100, 92, 1.1) + '<rect x="24" y="56" width="62" height="36" fill="' + c + '" ' + OUT + '></rect><path d="M18 58 L55 32 L92 58 Z" fill="' + rf + '" ' + OUT + '></path><rect x="50" y="72" width="11" height="20" fill="#7a5b43"></rect>' + wins(30, 64, 2, 1, 9, 9, 40, 0, '#7fa6bb') + '<rect x="66" y="40" width="6" height="10" fill="' + rf + '" ' + OUT + '></rect>'); },
+    polyclinic: () => SV('<rect x="14" y="48" width="92" height="44" fill="#f1f3f2" ' + OUT + '></rect><rect x="14" y="44" width="92" height="6" fill="#6aa5a0"></rect>' + wins(20, 58, 3, 1, 10, 10, 14, 0, '#7fa6bb') + wins(76, 58, 2, 1, 10, 10, 14, 0, '#7fa6bb') + '<rect x="62" y="70" width="10" height="22" fill="#7fa6bb" ' + OUT + '></rect><rect x="50" y="22" width="22" height="22" rx="3" fill="#fff" ' + OUT + '></rect><path d="M58 26h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#c1121f"></path>'),
+    mrt: () => SV('<rect x="6" y="60" width="108" height="6" fill="#b9bfc4" ' + OUT + '></rect>' + [16, 44, 76, 104].map((x) => '<rect x="' + (x - 3) + '" y="66" width="6" height="26" fill="#c9ced2" ' + OUT + '></rect>').join('') + '<path d="M26 60 Q60 22 94 60 Z" fill="#dfe6ea" ' + OUT + '></path><rect x="34" y="46" width="52" height="12" rx="3" fill="#c1121f" ' + OUT + '></rect>' + wins(38, 49, 5, 1, 7, 5, 9.2, 0, '#e8f1f6') + '<circle cx="60" cy="34" r="6" fill="#fff" ' + OUT + '></circle><text x="60" y="36.6" text-anchor="middle" font-size="6" font-weight="700" fill="#c1121f" font-family="sans-serif">M</text>'),
+    hawker: () => SV('<path d="M8 50 L60 28 L112 50 Z" fill="#c9773f" ' + OUT + '></path><rect x="12" y="50" width="96" height="5" fill="#e6c79a" ' + OUT + '></rect>' + [16, 46, 74, 104].map((x) => '<rect x="' + (x - 2) + '" y="55" width="4" height="37" fill="#d9d2c3" ' + OUT + '></rect>').join('') + [[22, '#f3d9a4'], [52, '#f1c9b8'], [80, '#d5e3c4']].map((v) => '<rect x="' + v[0] + '" y="60" width="20" height="16" fill="' + v[1] + '" ' + OUT + '></rect><rect x="' + v[0] + '" y="60" width="20" height="4" fill="#c1121f"></rect>').join('') + '<ellipse cx="34" cy="86" rx="9" ry="2.5" fill="#fff" ' + OUT + '></ellipse><ellipse cx="84" cy="86" rx="9" ry="2.5" fill="#fff" ' + OUT + '></ellipse><path d="M30 44q-3-5 0-9M60 22q-3-5 0-9M90 44q-3-5 0-9" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"></path>'),
+    cc: () => SV(tree(106, 92, 1) + '<rect x="16" y="44" width="76" height="48" fill="#f3e6cf" ' + OUT + '></rect><path d="M10 46 L54 26 L98 46 Z" fill="#b5462f" ' + OUT + '></path>' + wins(24, 54, 2, 2, 10, 9, 44, 16, '#7fa6bb') + '<rect x="47" y="66" width="14" height="26" fill="#8a5a3c" ' + OUT + '></rect><rect x="53" y="6" width="1.6" height="22" fill="#5c5450"></rect><rect x="54.6" y="7" width="13" height="8" fill="#c1121f"></rect><rect x="54.6" y="11" width="13" height="4" fill="#fff" stroke="#5c5450" stroke-width="0.3"></rect>'),
+    mall: () => SV('<rect x="10" y="30" width="100" height="62" fill="#e3dfe8" ' + OUT + '></rect><rect x="10" y="30" width="100" height="14" fill="#6c5b8f"></rect><text x="60" y="40.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff" font-family="sans-serif">MALL</text>' + wins(16, 50, 5, 1, 14, 14, 18.4, 0, '#9fc3d6') + '<rect x="10" y="68" width="100" height="5" fill="#c1121f"></rect><rect x="48" y="74" width="24" height="18" fill="#9fc3d6" ' + OUT + '></rect><path d="M60 74v18" stroke="#5c5450" stroke-width="1"></path>'),
+    park: () => SV('<ellipse cx="60" cy="90" rx="54" ry="7" fill="#b7d096"></ellipse><ellipse cx="84" cy="88" rx="16" ry="3.5" fill="#7fb3cf"></ellipse>' + tree(22, 90, 1.7) + tree(50, 92, 1.2) + tree(100, 86, 1.5) + '<rect x="58" y="78" width="18" height="2.5" fill="#8a5a3c"></rect><rect x="60" y="80" width="2" height="6" fill="#8a5a3c"></rect><rect x="72" y="80" width="2" height="6" fill="#8a5a3c"></rect>'),
+    school: () => SV('<rect x="12" y="46" width="96" height="46" fill="#f6e7b8" ' + OUT + '></rect><rect x="46" y="30" width="28" height="62" fill="#f1dc9c" ' + OUT + '></rect><path d="M44 30 L60 18 L76 30 Z" fill="#4f7a9c" ' + OUT + '></path><circle cx="60" cy="40" r="5" fill="#fff" ' + OUT + '></circle><path d="M60 37v3l2 1.5" fill="none" stroke="#5c5450" stroke-width="0.9"></path>' + wins(17, 54, 3, 2, 7, 8, 9.5, 14, '#7fa6bb') + wins(79, 54, 3, 2, 7, 8, 9.5, 14, '#7fa6bb') + '<rect x="55" y="72" width="10" height="20" fill="#8a5a3c" ' + OUT + '></rect>'),
+    archives: () => SV('<rect x="16" y="50" width="88" height="42" fill="#efe9dc" ' + OUT + '></rect><path d="M10 50 L60 26 L110 50 Z" fill="#ddd3bf" ' + OUT + '></path>' + [26, 42, 58, 74, 90].map((x) => '<rect x="' + x + '" y="54" width="6" height="34" fill="#fff" ' + OUT + '></rect>').join('') + '<rect x="12" y="88" width="96" height="4" fill="#cfc6b3" ' + OUT + '></rect><circle cx="60" cy="40" r="4" fill="#c1121f"></circle>')
+  };
+  const VENUE_ART = { polyclinic: 'polyclinic', mrt: 'mrt', hawker: 'hawker', cc: 'cc', mall: 'mall', park: 'park', school: 'school' };
+
   function median(a) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : 0; }
   function renderDistrict() {
     const d = dOf(curD), res = W.residents.filter((p) => p.district === curD), hhs = W.households.filter((h) => h.district === curD);
     $('#dName').textContent = d.name; $('#dThemes').textContent = 'Research themes: ' + d.themes;
     $('#dTiles').innerHTML = [['Residents', res.length], ['Households', hhs.length], ['Median age', median(res.map((p) => p.age))], ['Green space score', d.green + '/10'], ['Street noise score', d.noise + '/10']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
-    $('#venues').innerHTML = L.VENUES.map((v) => '<div class="venue"><b>' + esc(v.label) + '</b><span class="small muted">' + esc(v.about) + '</span><div class="line"><input type="number" min="1" max="40" value="10" id="vn_' + v.id + '" aria-label="How many people to approach at the ' + esc(v.label) + '"><button data-venue="' + v.id + '">Approach people</button></div></div>').join('') +
-      '<div class="venue"><b>Town archives</b><span class="small muted">Published statistics for the district. No consent needed.</span><div class="line"><button id="archGo">Open the archives</button></div></div>';
-    $('#venueOut').innerHTML = '';
-    $('#hhFilter').innerHTML = '<option value="">All housing types</option>' + L.HOUSING.map((h, i) => '<option value="' + i + '">' + esc(h) + '</option>').join('');
-    renderHouseholds();
+    const bs = W.buildings.filter((b) => b.district === curD);
+    const items = bs.map((b, i) => { b.n = i + d.name.length; return '<button class="bld" data-b="' + b.id + '">' + ART[b.kind](b) + '<span>' + esc(b.label) + '</span><small>' + esc(b.kind === 'landed' ? 'Landed house' : b.sub) + '</small></button>'; });
+    const vs = L.VENUES.map((v) => '<button class="bld venue" data-v="' + v.id + '">' + ART[VENUE_ART[v.id]]() + '<span>' + esc(v.label) + '</span><small>Approach people here</small></button>').concat(['<button class="bld venue" data-v="archives">' + ART.archives() + '<span>Town archives</span><small>Published statistics</small></button>']);
+    const step = Math.max(1, Math.floor(items.length / (vs.length + 1)));
+    vs.forEach((v, i) => items.splice(Math.min(items.length, (i + 1) * step + i), 0, v));
+    $('#street').innerHTML = items.join('');
   }
-  function renderHouseholds() {
-    const f = $('#hhFilter').value;
-    const hhs = W.households.filter((h) => h.district === curD && (f === '' || h.housing === +f));
-    $('#hhCount').textContent = hhs.length + ' households';
-    $('#hhList').innerHTML = hhs.map((h) => '<details class="hh" data-hh="' + h.id + '"><summary><b>' + esc(h.place) + '</b> · ' + esc(L.HOUSING[h.housing]) + ' · ' + esc(h.type) + ' · ' + h.members.length + (h.members.length === 1 ? ' resident' : ' residents') + '</summary><div class="body"></div></details>').join('');
+
+  /* ---------- dialog: buildings and places ---------- */
+  function openDlg(html) { $('#prof').innerHTML = html + '<div class="line"><button id="dlgClose">Close</button></div>'; const dlg = $('#dlg'); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); } const cb = $('#dlgClose'); if (cb) cb.focus(); }
+  function closeDlg() { const dlg = $('#dlg'); if (dlg.open) { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); } }
+  function openBuilding(id) {
+    const b = W.bById[id];
+    openDlg('<div><h3>' + esc(dOf(b.district).name) + ' · ' + esc(b.kind === 'landed' ? 'Landed house' : b.sub) + '</h3><h2>' + esc(b.label) + '</h2></div>' + b.hhs.map((hid) => { const h = W.hhById[hid]; return '<div class="unit"><span class="small muted">' + (h.unit ? '<b class="mono">' + esc(h.unit) + '</b> · ' : '') + esc(h.type) + '</span>' + h.members.map((mid) => { const p = W.byId[mid]; return '<div class="line"><span style="flex:1;min-width:150px">' + plink(p) + '</span><span class="mono small">' + p.age + '</span>' + chip(p) + '</div>'; }).join('') + '</div>'; }).join(''));
   }
-  function fillHousehold(det) {
-    const h = W.hhById[det.dataset.hh];
-    $('.body', det).innerHTML = '<div class="res small muted mono">Household ' + esc(h.id) + '</div>' + h.members.map((id) => { const p = W.byId[id]; return '<div class="res"><span class="who"><button class="link" data-prof="' + p.id + '">' + esc(p.name) + '</button> <span class="muted small">' + p.age + ' · ' + esc(L.relation(p, h)) + '</span></span>' + chip(p) + '</div>'; }).join('');
+  function openVenue(vid, resultHtml) {
+    if (vid === 'archives') return openArchives();
+    const v = L.VENUE_BY[vid];
+    openDlg('<div><h3>' + esc(dOf(curD).name) + '</h3><h2>' + esc(v.label) + '</h2><p class="muted small">' + esc(v.about) + '</p></div><div class="line"><label for="vn">People to approach</label><input type="number" min="1" max="40" value="10" id="vn" style="width:70px"><button class="primary" data-venue="' + vid + '">Approach people</button></div><div id="venueOut" aria-live="polite">' + (resultHtml || '') + '</div>');
   }
   function approach(vid) {
     const out = $('#venueOut');
     if (!needEthics(out)) return;
-    const v = L.VENUE_BY[vid], n = Math.max(1, Math.min(40, +$('#vn_' + vid).value || 10));
+    const v = L.VENUE_BY[vid], n = Math.max(1, Math.min(40, +$('#vn').value || 10));
     const pool = adults.filter((p) => p.district === curD && !S.parts[p.id]).map((p) => ({ p: p, k: Math.pow(Math.random(), 1 / Math.max(1e-6, v.w(p, W))) }));
     pool.sort((a, b) => b.k - a.k);
     const got = pool.slice(0, n).map((x) => x.p);
@@ -104,27 +163,44 @@
     const res = got.map((p) => invite(p, vid));
     diary('Recruitment', 'Approached ' + got.length + ' people at the ' + v.label.toLowerCase() + ' in ' + dOf(curD).name + ': ' + tally(res) + '.');
     save(); renderHeader();
-    out.innerHTML = '<h3>' + esc(v.label) + ', ' + esc(dOf(curD).name) + ': ' + tally(res) + '</h3><div class="hhlist">' + got.map((p) => '<div class="res"><span class="who"><button class="link" data-prof="' + p.id + '">' + esc(p.name) + '</button> <span class="muted small">' + p.age + ' · ' + p.sex + '</span></span>' + chip(p) + '</div>').join('') + '</div>';
+    out.innerHTML = '<h3>' + tally(res) + '</h3>' + got.map((p) => '<div class="line"><span style="flex:1;min-width:150px">' + plink(p) + '</span><span class="mono small">' + p.age + ' ' + p.sex + '</span>' + chip(p) + '</div>').join('');
   }
-  function archives() {
+  function openArchives() {
     const res = W.residents.filter((p) => p.district === curD), hhs = W.households.filter((h) => h.district === curD);
     const bands = [['0–17', 0, 17], ['18–34', 18, 34], ['35–49', 35, 49], ['50–64', 50, 64], ['65 and over', 65, 200]];
     const row = (a, b, c) => '<tr><td>' + esc(a) + '</td><td>' + esc(b) + '</td><td class="num">' + c + '</td></tr>';
-    let s = '<h3>Town archives: ' + esc(dOf(curD).name) + '</h3><div class="tablebox"><table><tr><th>Topic</th><th>Category</th><th class="num">Count</th></tr>';
+    let s = '<div><h3>' + esc(dOf(curD).name) + '</h3><h2>Town archives</h2><p class="muted small">Published counts for the district. No consent needed.</p></div><div class="tablebox"><table><tr><th>Topic</th><th>Category</th><th class="num">Count</th></tr>';
     bands.forEach((b) => { s += row('Residents by age', b[0], res.filter((p) => p.age >= b[1] && p.age <= b[2]).length); });
     L.HOUSING.forEach((h, i) => { s += row('Households by housing type', h, hhs.filter((x) => x.housing === i).length); });
     ['Living alone', 'Couple', 'Couple with children', 'Single parent with children', 'Three generations', 'Flatmates'].forEach((t) => { s += row('Households by type', t, hhs.filter((x) => x.type === t).length); });
-    $('#venueOut').innerHTML = s + '</table></div>';
+    openDlg(s + '</table></div>');
   }
 
-  /* ---------- profile dialog ---------- */
-  function avatar(col) { return '<svg class="avatar" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="' + col + '" fill-opacity="0.15" stroke="' + col + '" stroke-width="2.5"></circle><circle cx="32" cy="25" r="8" fill="' + col + '"></circle><path d="M16 49c0-9 7-14 16-14s16 5 16 14z" fill="' + col + '"></path></svg>'; }
+  /* ---------- person page ---------- */
   const genCol = (p) => (p.role === 'grand' ? 'var(--g1)' : p.role === 'child' ? 'var(--g3)' : 'var(--g2)');
-  function tree(h, meId) {
+  function figure(p) {
+    const u = (k) => L.hashU(p.id + k), kid = p.age < 13, sc = p.age < 6 ? 0.6 : p.age < 13 ? 0.78 : p.age < 17 ? 0.92 : 1;
+    const skin = '#ecd8c6', hair = p.age > 62 ? '#d9d9d6' : p.age > 50 && u('g') < 0.5 ? '#8d8a86' : ['#2b2320', '#3a2a22', '#1f1f24'][Math.floor(u('h') * 3)];
+    const shirt = ['#c1121f', '#2f7e8f', '#5a7fb5', '#d08a1e', '#6b8f4e', '#6c5b8f', '#3d3a38', '#e7e2d8'][Math.floor(u('s') * 8)], legs = ['#2b2b33', '#3f4a5a', '#5b4a3c', '#22303c'][Math.floor(u('l') * 4)];
+    const F = p.sex === 'F', longHair = F && u('lh') < 0.7, skirt = F && u('sk') < 0.35, O = 'stroke="#3a3331" stroke-width="1.6" stroke-linejoin="round"';
+    let s = '<g transform="translate(60 250) scale(' + sc + ') translate(-60 -250)">';
+    if (longHair) s += '<path d="M36 40 Q34 12 60 12 Q86 12 84 40 L86 74 Q72 80 60 78 Q48 80 34 74 Z" fill="' + hair + '" ' + O + '></path>';
+    s += '<path d="M50 62 h20 v12 h-20z" fill="' + skin + '" ' + O + '></path>';
+    s += '<path d="M30 84 Q30 72 46 70 L74 70 Q90 72 90 84 L96 132 L84 134 L82 100 L82 150 L38 150 L38 100 L36 134 L24 132 Z" fill="' + shirt + '" ' + O + '></path>';
+    s += '<path d="M24 132 L36 134 L35 160 Q29 164 25 158 Z" fill="' + skin + '" ' + O + '></path><path d="M96 132 L84 134 L85 160 Q91 164 95 158 Z" fill="' + skin + '" ' + O + '></path>';
+    if (skirt) s += '<path d="M38 150 L82 150 L92 200 L28 200 Z" fill="' + legs + '" ' + O + '></path><path d="M44 200 h12 v40 h-12z M64 200 h12 v40 h-12z" fill="' + skin + '" ' + O + '></path>';
+    else s += '<path d="M38 150 L82 150 L84 240 L64 240 L60 176 L56 240 L36 240 Z" fill="' + legs + '" ' + O + '></path>';
+    s += '<path d="M34 240 h24 v6 q-14 5-26 2z M62 240 h24 l2 8 q-12 3-26-2z" fill="#4a4340" ' + O + '></path>';
+    s += '<ellipse cx="60" cy="42" rx="20" ry="24" fill="' + skin + '" ' + O + '></ellipse>';
+    s += longHair ? '<path d="M40 40 Q40 16 60 16 Q80 16 80 40 Q70 26 56 28 Q46 30 40 40 Z" fill="' + hair + '" ' + O + '></path>' : '<path d="M40 38 Q38 14 60 15 Q82 14 80 38 Q76 26 60 27 Q44 26 40 38 Z" fill="' + hair + '" ' + O + '></path>';
+    s += '<circle cx="52" cy="44" r="1.8" fill="#3a3331"></circle><circle cx="68" cy="44" r="1.8" fill="#3a3331"></circle><path d="M54 54 Q60 ' + (p.adult ? 58 : 60) + ' 66 54" fill="none" stroke="#3a3331" stroke-width="1.6" stroke-linecap="round"></path>';
+    if (p.age > 50 && u('gl') < 0.55) s += '<rect x="45" y="39" width="12" height="9" rx="3" fill="none" stroke="#3a3331" stroke-width="1.4"></rect><rect x="63" y="39" width="12" height="9" rx="3" fill="none" stroke="#3a3331" stroke-width="1.4"></rect><path d="M57 43h6" stroke="#3a3331" stroke-width="1.4"></path>';
+    return '<svg viewBox="0 0 120 256" role="img" aria-label="Drawing of ' + esc(p.name) + '">' + s + (kid ? '' : '') + '</g></svg>';
+  }
+  function tree2(h, meId) {
     const ms = h.members.map((id) => W.byId[id]);
     const rows = [ms.filter((m) => m.role === 'grand'), ms.filter((m) => m.role !== 'grand' && m.role !== 'child'), ms.filter((m) => m.role === 'child')].filter((r) => r.length);
-    const CW = 160, RH = 92, width = Math.max(2, Math.max.apply(null, rows.map((r) => r.length))) * CW;
-    const pos = {};
+    const CW = 160, RH = 92, width = Math.max(2, Math.max.apply(null, rows.map((r) => r.length))) * CW, pos = {};
     rows.forEach((r, ri) => r.forEach((m, i) => { pos[m.id] = { x: (width - r.length * CW) / 2 + i * CW + 26, y: 30 + ri * RH }; }));
     let ln = '';
     const gr = ms.filter((m) => m.role === 'grand'), par = ms.filter((m) => m.role === 'head' || m.role === 'partner'), kids = ms.filter((m) => m.role === 'child');
@@ -135,26 +211,83 @@
     else if (par.length === 1) { jx = pos[par[0].id].x; jy = pos[par[0].id].y + 20; }
     if (kids.length && jx !== null) { const ky = pos[kids[0].id].y, my = ky - 32; ln1(jx, jy, jx, my); kids.forEach((k) => { const a = pos[k.id]; ln1(a.x, my, a.x, a.y - 20); ln1(jx, my, a.x, my); }); }
     let nodes = '';
-    ms.forEach((m) => { const a = pos[m.id], c = genCol(m); nodes += '<g class="n' + (m.id === meId ? ' me' : '') + '" data-prof="' + m.id + '" tabindex="0" role="button" aria-label="' + esc(m.name) + '"><circle cx="' + a.x + '" cy="' + a.y + '" r="20" fill="' + c + '" stroke="' + c + '"></circle><circle class="gl" cx="' + a.x + '" cy="' + (a.y - 5) + '" r="5.5" fill="' + c + '"></circle><path class="gl" d="M' + (a.x - 10) + ' ' + (a.y + 11) + 'c0-6 4-9 10-9s10 3 10 9z" fill="' + c + '" stroke="none"></path><text class="nm" x="' + (a.x + 28) + '" y="' + (a.y - 1) + '">' + esc(m.given) + '</text><text class="sub" x="' + (a.x + 28) + '" y="' + (a.y + 14) + '">' + m.age + ' · ' + esc(L.relation(m, h)) + '</text></g>'; });
+    ms.forEach((m) => { const a = pos[m.id], c = genCol(m); nodes += '<g class="n' + (m.id === meId ? ' me' : '') + '" data-prof="' + m.id + '" tabindex="0" role="button" aria-label="' + esc(m.name) + '"><circle cx="' + a.x + '" cy="' + a.y + '" r="20" fill="' + c + '" stroke="' + c + '"></circle><circle class="gl" cx="' + a.x + '" cy="' + (a.y - 5) + '" r="5.5" fill="' + c + '"></circle><path class="gl" d="M' + (a.x - 10) + ' ' + (a.y + 11) + 'c0-6 4-9 10-9s10 3 10 9z" fill="' + c + '"></path><text class="nm" x="' + (a.x + 28) + '" y="' + (a.y - 1) + '">' + esc(m.given) + '</text><text class="sub" x="' + (a.x + 28) + '" y="' + (a.y + 14) + '">' + m.age + ' · ' + esc(L.relation(m, h)) + '</text></g>'; });
     return '<svg class="tree" viewBox="0 0 ' + width + ' ' + (rows.length * RH + 6) + '" style="max-width:' + width * 1.15 + 'px" role="img" aria-label="Household members">' + ln + nodes + '</svg>';
   }
-  function openProfile(id) {
-    const p = W.byId[id], h = W.hhById[p.hh], part = S.parts[p.id];
-    let act;
-    if (!p.adult) act = '<p class="banner">Residents under 18 cannot be recruited. A parent can answer questions about a school-age child.</p>';
-    else if (!part) act = '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit the home and explain your study.</span></div>';
-    else if (part.status === 'unavailable') act = '<div class="line"><button class="primary" data-consent="' + p.id + '">Try again</button><span class="small muted">No response so far.</span></div>';
-    else if (part.status === 'consented') act = '<p class="banner">' + esc(p.given) + ' has consented. Use the research lab to administer questionnaires, take measurements, enrol in a programme or schedule follow-up visits.</p>';
-    else act = '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study.') + '</p>';
-    $('#prof').innerHTML = '<div class="head">' + avatar(genCol(p)) + '<div style="flex:1"><h3>Fictional resident profile</h3><h2>' + esc(p.name) + '</h2><p class="small muted">Resident ID <span class="mono">' + p.id + '</span> · ' + p.age + ' years old · ' + esc(dOf(p.district).name) + '</p></div><div>' + chip(p) + '</div></div>' +
-      (p.adult ? '<div><h3>About me</h3><p>' + esc(L.bio(p, W)) + '</p></div>' : '') +
-      '<div class="kv"><div>Sex<b>' + (p.sex === 'F' ? 'Female' : 'Male') + '</b></div><div>Household<b>' + h.members.length + (h.members.length === 1 ? ' member' : ' members') + '</b></div><div>Home<b>' + esc(L.HOUSING[h.housing]) + '</b></div><div>Address<b>' + esc(h.place) + '</b></div></div>' +
-      '<div><h3>Household <span class="mono">' + esc(h.id) + '</span></h3>' + tree(h, p.id) + '</div>' + act +
-      '<p class="small muted">Everything else about this resident has to be collected with their consent.</p><div class="line"><button id="dlgClose">Close</button></div>';
-    const dlg = $('#dlg'); if (!dlg.open) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); }
-    const cb = $('#dlgClose'); if (cb) cb.focus();
+  function goPerson(id, tab) { curP = id; curTab = tab || 'about'; taskMsg = ''; closeDlg(); if (location.hash === '#person') route(); else location.hash = 'person'; window.scrollTo(0, 0); }
+  const parentLine = (ref) => { if (!ref) return '<span class="muted">Not recorded</span>'; if (ref.id) return '<span>' + plink(W.byId[ref.id]) + ' <span class="muted small">' + W.byId[ref.id].age + '</span></span>'; return '<span>' + esc(ref.name) + ' <span class="muted small">' + (ref.gone === 'died' ? 'died ' + ref.year : 'lives overseas') + '</span></span>'; };
+  const listLinks = (ids) => (ids.length ? ids.map((id) => '<span>' + plink(W.byId[id]) + ' <span class="muted small">' + W.byId[id].age + '</span></span>').join('') : '<span class="muted">None on the registry</span>');
+  function renderPerson() {
+    if (!curP || !W.byId[curP]) { $('#crumbs').textContent = ''; $('#pName').textContent = 'No resident selected'; $('#pChip').innerHTML = ''; $('#pBody').innerHTML = '<p class="muted">Pick a home in <a href="#explore">Explore Singapore</a> or a name in the <a href="#registry">Population registry</a>.</p>'; return; }
+    const p = W.byId[curP], h = W.hhById[p.hh], part = S.parts[p.id], ok = part && part.status === 'consented';
+    $('#crumbs').innerHTML = '<a href="#explore">Districts</a> » <button class="link" data-d="' + p.district + '" data-go="explore">' + esc(dOf(p.district).name) + '</button> » <button class="link" data-b="' + h.building + '" data-via="' + p.district + '">' + esc(h.place) + '</button> » ' + esc(p.name);
+    $('#pName').textContent = p.name; $('#pChip').innerHTML = chip(p);
+    $('#tabAbout').setAttribute('aria-selected', curTab === 'about'); $('#tabTasks').setAttribute('aria-selected', curTab === 'tasks');
+    $('#pBody').innerHTML = curTab === 'about' ? aboutHtml(p, h, ok) : tasksHtml(p, part, ok);
   }
-  function closeProfile() { const dlg = $('#dlg'); if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); }
+  function aboutHtml(p, h, ok) {
+    const ev = L.history(p, W, ok); let hist = '', lastAge = -1;
+    ev.forEach((e) => { hist += '<span class="ag">' + (e.age !== lastAge ? 'Age ' + e.age : '') + '</span><span class="yr">' + e.y + '</span><span>' + esc(e.s) + (e.id ? plink(W.byId[e.id]) : '') + esc(e.tail) + '</span>'; lastAge = e.age; });
+    const sibs = L.siblings(p, W).map((x) => x.id);
+    return '<div class="about"><div class="col">' +
+      '<div><h3>Summary</h3><p>' + p.age + ' years old · ' + (p.sex === 'F' ? 'Female' : 'Male') + '</p><p>Lives at ' + esc(h.place) + (h.unit ? ' ' + esc(h.unit) : '') + ', ' + esc(dOf(p.district).name) + ' · ' + esc(L.HOUSING[h.housing]) + '</p><p class="small muted">Resident ID <span class="mono">' + p.id + '</span> · Household <span class="mono">' + esc(h.id) + '</span></p></div>' +
+      (p.adult ? '<div><h3>About me</h3><p>' + esc(L.bio(p, W)) + '</p></div>' : '') +
+      '<div class="kin"><div><h3>Parents</h3>' + parentLine(p.mum) + parentLine(p.dad) + '</div><div><h3>Spouse</h3>' + (p.spouse ? listLinks([p.spouse]) : '<span class="muted">None</span>') + '</div><div><h3>Children</h3>' + listLinks(p.kids) + '</div><div><h3>Brothers and sisters</h3>' + listLinks(sibs) + '</div><div><h3>Friends</h3>' + (ok ? listLinks(p.fl) : '<span class="muted">' + (p.adult ? 'Shared after consent' : 'Not recorded') + '</span>') + '</div></div>' +
+      '<div><h3>Household</h3>' + tree2(h, p.id) + '</div>' +
+      '<div><h3>' + (ok ? 'Life history' : 'Public record') + '</h3><div class="hist">' + hist + '</div>' + (p.adult && !ok ? '<p class="small muted" style="margin-top:8px">The public record shows births, marriages, moves and deaths. With consent, ' + esc(p.given) + ' will also share schooling, work, health and friendships.</p>' : '') + '</div>' +
+      '</div><div class="fig">' + figure(p) + '</div></div>';
+  }
+  function consented() { return S.order.filter((id) => S.parts[id].status === 'consented'); }
+  function todo(id) { const part = S.parts[id]; return S.proto.q.some((q) => !(q in part.answers)) || S.proto.m.some((m) => !S.records.some((r) => r.pid === id && r.kind === 'measurement' && r.item === m && r.week === S.week)); }
+  function tasksHtml(p, part, ok) {
+    if (!p.adult) return '<p class="banner">Residents under 18 cannot be recruited. A parent can answer questions about a school-age child.</p>';
+    if (!part) return '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit ' + esc(p.given) + ' at home and explain your study.</span></div><p class="small muted">After consent you can administer a questionnaire, take measurements, enrol ' + esc(p.given) + ' in a programme and schedule follow-up visits.</p>';
+    if (part.status === 'unavailable') return '<div class="line"><button class="primary" data-consent="' + p.id + '">Try again</button><span class="small muted">No response so far.</span></div>';
+    if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + resultsHtml(p, part);
+    let qs = '', dom = '';
+    L.SURVEY.forEach((q) => { if (q.dom !== dom) { dom = q.dom; qs += '<span class="dom">' + esc(dom) + '</span>'; } qs += '<label><input type="checkbox" data-pq="' + q.id + '"' + (S.proto.q.indexOf(q.id) >= 0 ? ' checked' : '') + '> ' + esc(q.label) + (q.id in part.answers ? ' <span class="done small">answered</span>' : '') + '</label>'; });
+    const ms = L.MEASURES.map((m) => '<label><input type="checkbox" data-pm="' + m.id + '"' + (S.proto.m.indexOf(m.id) >= 0 ? ' checked' : '') + '> ' + esc(m.label) + ' <span class="muted small">' + esc(m.unit) + '</span></label>').join('');
+    const list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    return '<p class="small muted">Tick the tasks in your protocol. They stay ticked as you move between participants. Study week ' + S.week + ', ' + simDate() + '.' + (part.group ? ' Group ' + part.group + '.' : '') + (part.prog ? ' Enrolled in ' + esc(L.PROG_BY[part.prog.id].label) + ' since week ' + part.prog.start + '.' : '') + '</p>' +
+      '<div class="grid3"><div><h3>Questionnaire</h3><div class="checks">' + qs + '</div></div><div><h3>Measurements</h3><div class="checks">' + ms + '</div></div><div class="card" style="padding:12px"><h3>Programme</h3><select id="pProg" aria-label="Programme">' + L.PROGRAMMES.map((g) => '<option value="' + g.id + '"' + (part.prog && part.prog.id === g.id ? ' selected' : '') + '>' + esc(g.label) + '</option>').join('') + '</select><div class="line"><button id="pEnrol">Enrol ' + esc(p.given) + '</button></div></div></div>' +
+      '<div class="line" style="margin-top:10px"><button class="primary" id="runTasks">Run ticked tasks with ' + esc(p.given) + '</button><span class="small" aria-live="polite">' + esc(taskMsg) + '</span></div>' +
+      '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i + 1) + ' of ' + list.length + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with tasks still to do</button><span class="small muted">' + left + ' still to do this week</span><a href="#lab" class="small">Overview</a></div>' + resultsHtml(p, part);
+  }
+  function resultsHtml(p, part) {
+    const ans = L.SURVEY.filter((q) => q.id in part.answers), recs = S.records.filter((r) => r.pid === p.id);
+    let s = '';
+    if (ans.length) s += '<h3 style="margin-top:12px">Answers</h3><div class="tablebox"><table><tr><th>Item</th><th>Answer</th></tr>' + ans.map((q) => '<tr><td>' + esc(q.label) + '</td><td>' + esc(part.answers[q.id]) + '</td></tr>').join('') + '</table></div>';
+    if (recs.length) s += '<h3 style="margin-top:12px">Visits</h3><div class="tablebox"><table><tr><th class="num">Week</th><th>Event</th><th class="num">Value</th><th>Unit</th></tr>' + recs.map((r) => '<tr><td class="num">' + r.week + '</td><td>' + esc(r.kind === 'measurement' ? L.MEASURE_BY[r.item].label : r.kind === 'programme' ? 'Enrolled in ' + L.PROG_BY[r.item].label : 'Withdrew from the study') + '</td><td class="num">' + (r.kind === 'measurement' ? r.value : '') + '</td><td>' + (r.kind === 'measurement' ? esc(L.MEASURE_BY[r.item].unit) : '') + '</td></tr>').join('') + '</table></div>';
+    return s;
+  }
+  function contact(id) {
+    const part = S.parts[id], p = W.byId[id];
+    part.contacts++; part.last = S.week;
+    if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) {
+      part.status = 'withdrawn'; sel.delete(id);
+      S.records.push({ pid: id, week: S.week, kind: 'withdrew', item: '', value: '' });
+      return true;
+    }
+    return false;
+  }
+  function runTasks() {
+    const p = W.byId[curP], part = S.parts[p.id], qs = S.proto.q.filter((q) => !(q in part.answers)), ms = S.proto.m.slice();
+    if (!S.proto.q.length && !ms.length) { taskMsg = 'Tick at least one questionnaire item or measurement.'; renderPerson(); return; }
+    if (!qs.length && !ms.length) { taskMsg = 'These questionnaire items are already answered.'; renderPerson(); return; }
+    const extra = Math.max(0, qs.length - 15) * 0.004; let skipped = 0;
+    qs.forEach((q) => { let v = L.answer(p, W, q); if (v !== 'NA' && Math.random() < extra) v = 'NA'; part.answers[q] = v; if (v === 'NA') skipped++; });
+    ms.forEach((m) => { S.records.push({ pid: p.id, week: S.week, kind: 'measurement', item: m, value: L.measure(p, m, S.week, part.prog, gauss) }); });
+    const gone = contact(p.id);
+    const what = (qs.length ? qs.length + ' questionnaire item' + (qs.length > 1 ? 's' : '') + (skipped ? ' (' + skipped + ' NA)' : '') : '') + (qs.length && ms.length ? ' and ' : '') + (ms.length ? ms.length + ' measurement' + (ms.length > 1 ? 's' : '') : '');
+    taskMsg = 'Done: ' + what + '.' + (gone ? ' ' + p.given + ' then withdrew from the study.' : '');
+    diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ' + what + '.' + (qs.length ? ' Items: ' + qs.join(', ') + '.' : '') + (ms.length ? ' Measurements: ' + ms.join(', ') + '.' : '') + (gone ? ' Withdrew afterwards.' : ''));
+    save(); renderHeader(); renderPerson();
+  }
+  function stepPerson(dir) {
+    const list = consented(), i = list.indexOf(curP);
+    if (dir === 'todo') { const n = list.length; for (let k = 1; k <= n; k++) { const id = list[(i + k + n) % n]; if (todo(id)) return goPerson(id, 'tasks'); } return; }
+    const j = i + dir; if (j >= 0 && j < list.length) goPerson(list[j], 'tasks');
+  }
 
   /* ---------- registry ---------- */
   function regRows() {
@@ -166,7 +299,7 @@
     regPage = Math.max(0, Math.min(regPage, pages - 1));
     $('#regInfo').textContent = rows.length + ' adults · page ' + (regPage + 1) + ' of ' + pages;
     $('#regTable').innerHTML = '<tr><th>Resident ID</th><th>Name</th><th class="num">Age</th><th>Sex</th><th>District</th><th>Home</th><th>Household</th><th>Status</th></tr>' +
-      rows.slice(regPage * per, regPage * per + per).map((p) => '<tr><td class="mono">' + p.id + '</td><td><button class="link" data-prof="' + p.id + '">' + esc(p.name) + '</button></td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(L.HOUSING[p.housing]) + '</td><td class="mono">' + esc(p.hh) + '</td><td>' + chip(p) + '</td></tr>').join('');
+      rows.slice(regPage * per, regPage * per + per).map((p) => '<tr><td class="mono">' + p.id + '</td><td>' + plink(p) + '</td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(L.HOUSING[p.housing]) + '</td><td class="mono">' + esc(p.hh) + '</td><td>' + chip(p) + '</td></tr>').join('');
   }
   function drawSample() {
     const msg = $('#sampMsg');
@@ -184,17 +317,17 @@
     msg.textContent = 'Invited ' + picked.length + ' adults: ' + tally(res) + '. See them in the research lab.';
   }
 
-  /* ---------- research lab ---------- */
+  /* ---------- research lab: overview ---------- */
   function shown() {
     const f = $('#showSel').value;
-    return S.order.filter((id) => { const part = S.parts[id]; if (f === 'all') return true; if (f.indexOf('g:') === 0) return part.status === 'consented' && part.group === f.slice(2); return part.status === f; });
+    return S.order.filter((id) => { const part = S.parts[id]; if (f === 'all') return true; if (f === 'todo') return part.status === 'consented' && todo(id); if (f.indexOf('g:') === 0) return part.status === 'consented' && part.group === f.slice(2); return part.status === f; });
   }
   function renderLab() {
     const e = S.ethics, nC = count('consented'), target = e ? +e.target : 0;
     $('#labTitle').textContent = e ? e.title : 'No study registered yet';
-    $('#labSub').innerHTML = e ? esc(e.design) + ' · ' + (nC >= target ? 'Recruitment target reached' : 'Recruiting') + ' · Study week ' + S.week : 'Submit an ethics application to set up your study. <a href="#ethics">Go to the ethics committee</a>';
-    const invited = S.order.length;
-    $('#tiles').innerHTML = [['Target sample', target || '–'], ['Consented', nC], ['Declined', count('declined')], ['Awaiting response', count('unavailable')], ['Withdrew', count('withdrawn')], ['Response rate', invited ? Math.round((100 * (nC + count('withdrawn'))) / invited) + '%' : '–']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
+    $('#labSub').innerHTML = e ? esc(e.design) + ' · ' + (nC >= target ? 'Recruitment target reached' : 'Recruiting') + ' · Study week ' + S.week + ' · ' + simDate() : 'Submit an ethics application to set up your study. <a href="#ethics">Go to the ethics committee</a>';
+    const invited = S.order.length, left = consented().filter(todo).length;
+    $('#tiles').innerHTML = [['Target sample', target || '–'], ['Consented', nC], ['Declined', count('declined')], ['Awaiting response', count('unavailable')], ['Withdrew', count('withdrawn')], ['Response rate', invited ? Math.round((100 * (nC + count('withdrawn'))) / invited) + '%' : '–'], ['Tasks to do this week', S.proto.q.length + S.proto.m.length ? left : '–']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
     const pct = target ? Math.min(100, Math.round((100 * nC) / target)) : 0;
     $('#progBar').style.width = pct + '%'; $('#progPct').textContent = target ? pct + '%' : '–';
     const byD = W.districts.map((d) => [d.name, S.order.filter((id) => S.parts[id].status === 'consented' && W.byId[id].district === d.id).length]);
@@ -203,68 +336,30 @@
     const ids = shown();
     for (const id of Array.from(sel)) if (S.parts[id].status !== 'consented') sel.delete(id);
     $('#selCount').textContent = sel.size + ' ticked · ' + ids.length + ' shown';
-    $('#partTable').innerHTML = '<tr><th></th><th>Resident ID</th><th>Name</th><th class="num">Age</th><th>Sex</th><th>District</th><th>Recruited via</th><th>Status</th><th>Group</th><th>Programme</th><th class="num">Items answered</th><th class="num">Measurements</th></tr>' +
+    $('#partTable').innerHTML = '<tr><th></th><th>Resident ID</th><th>Name</th><th class="num">Age</th><th>Sex</th><th>District</th><th>Recruited via</th><th>Status</th><th>Group</th><th>Programme</th><th class="num">Items answered</th><th class="num">Measurements</th><th class="num">Last visit</th><th>This week</th></tr>' +
       (ids.length ? ids.map((id) => {
         const p = W.byId[id], part = S.parts[id], ok = part.status === 'consented';
-        return '<tr class="' + (sel.has(id) ? 'sel' : '') + '"><td><input type="checkbox" data-tick="' + id + '" aria-label="Tick ' + esc(p.name) + '"' + (sel.has(id) ? ' checked' : '') + (ok ? '' : ' disabled') + '></td><td class="mono">' + id + '</td><td><button class="link" data-prof="' + id + '">' + esc(p.name) + '</button></td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(viaLabel(part.via)) + '</td><td>' + chip(p) + '</td><td>' + (part.group ? '<span class="chip grp">' + part.group + '</span>' : '') + '</td><td>' + (part.prog ? esc(L.PROG_BY[part.prog.id].label) + ' <span class="muted">from week ' + part.prog.start + '</span>' : '') + '</td><td class="num">' + Object.keys(part.answers).length + '</td><td class="num">' + S.records.filter((r) => r.pid === id && r.kind === 'measurement').length + '</td></tr>';
-      }).join('') : '<tr><td colspan="12" class="muted">Nobody to show yet. Recruit residents from Explore Singapore or the Population registry.</td></tr>');
+        return '<tr class="' + (sel.has(id) ? 'sel' : '') + '"><td><input type="checkbox" data-tick="' + id + '" aria-label="Tick ' + esc(p.name) + '"' + (sel.has(id) ? ' checked' : '') + (ok ? '' : ' disabled') + '></td><td class="mono">' + id + '</td><td><button class="link" data-prof="' + id + '" data-tab="tasks">' + esc(p.name) + '</button></td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(viaLabel(part.via)) + '</td><td>' + chip(p) + '</td><td>' + (part.group ? '<span class="chip grp">' + part.group + '</span>' : '') + '</td><td>' + (part.prog ? esc(L.PROG_BY[part.prog.id].label) + ' <span class="muted">from week ' + part.prog.start + '</span>' : '') + '</td><td class="num">' + Object.keys(part.answers).length + '</td><td class="num">' + S.records.filter((r) => r.pid === id && r.kind === 'measurement').length + '</td><td class="num">' + (part.last === null || part.last === undefined ? '' : 'wk ' + part.last) + '</td><td>' + (!ok || !(S.proto.q.length + S.proto.m.length) ? '' : todo(id) ? '<span class="chip wait">To do</span>' : '<span class="chip yes">Done</span>') + '</td></tr>';
+      }).join('') : '<tr><td colspan="14" class="muted">Nobody to show yet. Recruit residents from Explore Singapore or the Population registry.</td></tr>');
   }
   function active() { const a = Array.from(sel).filter((id) => S.parts[id].status === 'consented'); if (!a.length) log('Tick at least one consented participant first.'); return a; }
-  function contact(id) {
-    const part = S.parts[id], p = W.byId[id];
-    part.contacts++;
-    if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) {
-      part.status = 'withdrawn'; sel.delete(id);
-      S.records.push({ pid: id, week: S.week, kind: 'withdrew', item: '', value: '' });
-      return true;
-    }
-    return false;
-  }
   function after() { save(); renderHeader(); renderLab(); }
-  function runSurvey() {
-    const ids = active(); if (!ids.length) return;
-    const qs = $$('#surveyChecks input:checked').map((c) => c.value);
-    if (!qs.length) { log('Tick at least one questionnaire item.'); return; }
-    const extra = Math.max(0, qs.length - 15) * 0.004;
-    let answered = 0, skipped = 0, gone = 0;
-    ids.forEach((id) => {
-      const p = W.byId[id], part = S.parts[id];
-      qs.forEach((q) => { if (q in part.answers) return; let v = L.answer(p, W, q); if (v !== 'NA' && Math.random() < extra) v = 'NA'; part.answers[q] = v; answered++; if (v === 'NA') skipped++; });
-      if (contact(id)) gone++;
-    });
-    const msg = 'Administered ' + qs.length + ' questionnaire item' + (qs.length > 1 ? 's' : '') + ' to ' + ids.length + ' participants: ' + answered + ' new answers, ' + skipped + ' recorded as NA' + (gone ? ', ' + gone + ' withdrew afterwards' : '') + '.';
-    diary('Questionnaire', msg + ' Items: ' + qs.join(', ') + '.'); log(msg); after();
-  }
-  function runMeasures() {
-    const ids = active(); if (!ids.length) return;
-    const ms = $$('#measChecks input:checked').map((c) => c.value);
-    if (!ms.length) { log('Tick at least one measurement.'); return; }
-    let gone = 0; const sums = {};
-    ids.forEach((id) => {
-      const p = W.byId[id], part = S.parts[id];
-      ms.forEach((m) => { const v = L.measure(p, m, S.week, part.prog, gauss); S.records.push({ pid: id, week: S.week, kind: 'measurement', item: m, value: v }); sums[m] = (sums[m] || 0) + v; });
-      if (contact(id)) gone++;
-    });
-    const means = ms.map((m) => L.MEASURE_BY[m].label + ' mean ' + (sums[m] / ids.length).toFixed(L.MEASURE_BY[m].dp < 0 ? 0 : 1) + ' ' + L.MEASURE_BY[m].unit).join('; ');
-    const msg = 'Week ' + S.week + ': measured ' + ids.length + ' participants. ' + means + '.' + (gone ? ' ' + gone + ' withdrew afterwards.' : '');
-    diary('Measurement', 'Week ' + S.week + ': took ' + ms.join(', ') + ' from ' + ids.length + ' participants.' + (gone ? ' ' + gone + ' withdrew afterwards.' : '')); log(msg); after();
-  }
-  function setGroup() { const ids = active(); if (!ids.length) return; const g = $('#grpSet').value; ids.forEach((id) => { S.parts[id].group = g; }); const msg = (g ? 'Put ' + ids.length + ' participants in group ' + g : 'Removed ' + ids.length + ' participants from their groups') + ' by hand.'; diary('Allocation', msg); log(msg); fillShow(); after(); }
+  function setGroup() { const ids = active(); if (!ids.length) return; const g = $('#grpSet').value; ids.forEach((id) => { S.parts[id].group = g; }); const msg = (g ? 'Put ' + ids.length + ' participants in group ' + g : 'Removed ' + ids.length + ' participants from their groups') + ' by hand.'; diary('Allocation', msg); log(msg); after(); }
   function randomise() {
     const ids = active(); if (!ids.length) return;
     const k = +$('#grpK').value, labels = ['A', 'B', 'C', 'D'].slice(0, k);
     shuffle(ids).forEach((id, i) => { S.parts[id].group = labels[i % k]; });
     const msg = 'Randomly allocated ' + ids.length + ' participants to ' + k + ' groups (' + labels.join(', ') + ').';
-    diary('Allocation', msg); log(msg); fillShow(); after();
+    diary('Allocation', msg); log(msg); after();
   }
+  function enrolIds(ids, pg) { ids.forEach((id) => { S.parts[id].prog = { id: pg, start: S.week }; S.records.push({ pid: id, week: S.week, kind: 'programme', item: pg, value: '' }); }); }
   function enrol() {
     const ids = active(); if (!ids.length) return;
-    const pg = $('#progSel').value;
-    ids.forEach((id) => { S.parts[id].prog = { id: pg, start: S.week }; S.records.push({ pid: id, week: S.week, kind: 'programme', item: pg, value: '' }); });
+    const pg = $('#progSel').value; enrolIds(ids, pg);
     const msg = 'Week ' + S.week + ': enrolled ' + ids.length + ' participants in "' + L.PROG_BY[pg].label + '".';
     diary('Programme', msg); log(msg); after();
   }
-  function advance() { const w = +$('#waitSel').value; S.week += w; const msg = 'Advanced the study clock by ' + w + ' week' + (w > 1 ? 's' : '') + '. It is now week ' + S.week + '.'; diary('Study clock', msg); log(msg); after(); }
+  function advance() { const w = +$('#waitSel').value; S.week += w; const msg = 'Advanced the study clock by ' + w + ' week' + (w > 1 ? 's' : '') + '. It is now week ' + S.week + ', ' + simDate() + '.'; diary('Study clock', msg); log(msg); after(); }
   function recontact() {
     const ids = S.order.filter((id) => S.parts[id].status === 'unavailable');
     if (!ids.length) { log('Nobody is awaiting a response.'); return; }
@@ -273,9 +368,7 @@
     diary('Recruitment', msg); log(msg); after();
   }
   function fillShow() {
-    const cur = $('#showSel').value || 'consented';
-    $('#showSel').innerHTML = '<option value="consented">Consented</option><option value="all">Everyone invited</option><option value="g:A">Group A</option><option value="g:B">Group B</option><option value="g:C">Group C</option><option value="g:D">Group D</option><option value="unavailable">Awaiting response</option><option value="declined">Declined</option><option value="withdrawn">Withdrew</option>';
-    $('#showSel').value = cur;
+    $('#showSel').innerHTML = '<option value="consented">Consented</option><option value="todo">Tasks still to do this week</option><option value="all">Everyone invited</option><option value="g:A">Group A</option><option value="g:B">Group B</option><option value="g:C">Group C</option><option value="g:D">Group D</option><option value="unavailable">Awaiting response</option><option value="declined">Declined</option><option value="withdrawn">Withdrew</option>';
   }
 
   /* ---------- ethics ---------- */
@@ -300,7 +393,7 @@
   }
 
   /* ---------- data ---------- */
-  const csvCell = (v) => { const s = (v === null || v === undefined ? '' : String(v)).replace(/\u2013/g, '-'); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const csvCell = (v) => { const s = (v === null || v === undefined ? '' : String(v)).replace(/–/g, '-'); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
   const REG = [['id', 'Resident ID'], ['name', 'Name'], ['age', 'Age in years'], ['sex', 'Sex, M or F'], ['district', 'District of residence'], ['housing', 'Housing type'], ['household_id', 'Household ID, shared by members of one home'], ['household_size', 'Number of people in the household'], ['household_type', 'Household composition'], ['district_green_score', 'District green space score, 0 to 10'], ['district_noise_score', 'District street noise score, 0 to 10'], ['recruited_via', 'How you recruited this person'], ['invited_week', 'Study week of first invitation'], ['contact_attempts', 'Number of invitations sent'], ['status', 'consented, declined, unavailable or withdrawn'], ['group', 'Your group label'], ['programme', 'Programme the participant is enrolled in'], ['programme_start_week', 'Study week the programme started']];
   function partRows() {
@@ -346,22 +439,24 @@
   let pending = null;
   function saveStudy() {
     diary('Study file', 'Saved a study file.'); save();
-    saveFile('little-red-lab-' + slug() + '-study.json', JSON.stringify({ app: 'little-red-lab', version: 1, savedAt: new Date().toISOString(), study: S }), 'application/json');
+    saveFile('little-red-lab-' + slug() + '-study.json', JSON.stringify({ app: 'little-red-lab', version: 2, savedAt: new Date().toISOString(), study: S }), 'application/json');
     $('#studyMsg').textContent = 'Study file saved. Keep it somewhere safe; you can open it here on any device.';
   }
   /* A study file is outside input, so rebuild it field by field and keep only what this app could have written. */
   function cleanStudy(raw) {
     if (!raw || raw.app !== 'little-red-lab' || !raw.study || typeof raw.study !== 'object') throw new Error('This is not a Little Red Lab study file.');
+    if (raw.version !== 2) throw new Error('This study file comes from an earlier version of Little Red Lab, whose residents have since changed. It cannot be opened here.');
     const src = raw.study, code = String(src.code || '').trim().toUpperCase().slice(0, 24);
     if (!code) throw new Error('This study file has no class code.');
     const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
     const world = L.generate(code), str = (v, n) => String(v === null || v === undefined ? '' : v).slice(0, n), int = (v) => Math.max(0, Math.min(5200, Math.round(+v) || 0));
-    const out = { code: world.code, ethics: null, week: int(src.week), parts: {}, order: [], records: [], diary: [] };
+    const out = blank(world.code); out.week = int(src.week);
     if (src.ethics && typeof src.ethics === 'object') { out.ethics = { at: str(src.ethics.at, 40) }; EF.forEach((k) => { out.ethics[k] = str(src.ethics[k], 4000); }); if (isNaN(Date.parse(out.ethics.at))) out.ethics.at = new Date().toISOString(); }
+    if (src.proto && typeof src.proto === 'object') { out.proto.q = L.SURVEY.map((q) => q.id).filter((id) => Array.isArray(src.proto.q) && src.proto.q.indexOf(id) >= 0); out.proto.m = L.MEASURES.map((m) => m.id).filter((id) => Array.isArray(src.proto.m) && src.proto.m.indexOf(id) >= 0); }
     (Array.isArray(src.order) ? src.order : []).forEach((id) => {
       const p = own(world.byId, id) ? world.byId[id] : null, a = src.parts && own(src.parts, id) ? src.parts[id] : null;
       if (!p || !p.adult || !a || out.parts[id] || !own(STATUS, a.status)) return;
-      const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)) };
+      const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)), last: a.last === null || a.last === undefined ? null : int(a.last) };
       if (a.prog && own(L.PROG_BY, a.prog.id)) part.prog = { id: a.prog.id, start: int(a.prog.start) };
       if (a.answers && typeof a.answers === 'object') L.SURVEY.forEach((q) => { if (own(a.answers, q.id)) { const v = a.answers[q.id]; part.answers[q.id] = typeof v === 'number' && isFinite(v) ? v : str(v, 80); } });
       out.parts[id] = part; out.order.push(id);
@@ -410,10 +505,6 @@
     $('#cbProg').innerHTML = '<tr><th>Code</th><th>Programme</th></tr>' + L.PROGRAMMES.map((g) => '<tr><td class="mono">' + g.id + '</td><td>' + esc(g.label) + '</td></tr>').join('');
   }
   function fillStatic() {
-    let s = '', dom = '';
-    L.SURVEY.forEach((q) => { if (q.dom !== dom) { dom = q.dom; s += '<span class="dom">' + esc(dom) + '</span>'; } s += '<label><input type="checkbox" value="' + q.id + '"> ' + esc(q.label) + '</label>'; });
-    $('#surveyChecks').innerHTML = s;
-    $('#measChecks').innerHTML = L.MEASURES.map((m) => '<label><input type="checkbox" value="' + m.id + '"> ' + esc(m.label) + ' <span class="muted small">' + esc(m.unit) + '</span></label>').join('');
     $('#progSel').innerHTML = L.PROGRAMMES.map((g) => '<option value="' + g.id + '">' + esc(g.label) + '</option>').join('');
     const opts = W.districts.map((d) => '<option value="' + d.id + '">' + esc(d.name) + '</option>').join('');
     $('#sampFrom').innerHTML = '<option value="">All districts</option><option value="strat">Equal number from each district</option>' + opts;
@@ -425,34 +516,39 @@
   function route() {
     let t = (location.hash || '#explore').slice(1); if (TABS.indexOf(t) < 0) t = 'explore';
     TABS.forEach((x) => $('#p-' + x).classList.toggle('on', x === t));
-    $$('nav.tabs a').forEach((a) => { if (a.getAttribute('href') === '#' + t) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    if (t === 'explore') { renderMap(); renderHouseholds(); } else if (t === 'registry') renderRegistry(); else if (t === 'lab') renderLab(); else if (t === 'ethics') renderEthics(); else if (t === 'data') renderData(); else if (t === 'journal') renderJournal();
+    $$('nav.tabs a').forEach((a) => { if (a.getAttribute('href') === '#' + (t === 'person' ? 'explore' : t)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (t === 'explore') renderMap(); else if (t === 'person') renderPerson(); else if (t === 'registry') renderRegistry(); else if (t === 'lab') renderLab(); else if (t === 'ethics') renderEthics(); else if (t === 'data') renderData(); else if (t === 'journal') renderJournal();
   }
   function renderAll() { renderHeader(); fillStatic(); renderMap(); renderDistrict(); renderGuide(); route(); }
-  function pickDistrict(id) { curD = id; renderMap(); renderDistrict(); }
+  function pickDistrict(id, scroll) { curD = id; renderMap(); renderDistrict(); if (scroll) { const c = $('#districtCard'); if (c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-d],[data-venue],[data-prof],[data-consent],[data-dl],[data-copy],button'); if (!t) return;
-    if (t.dataset.d) return pickDistrict(t.dataset.d);
+    const t = e.target.closest('[data-prof],[data-b],[data-v],[data-d],[data-venue],[data-consent],[data-dl],[data-copy],button'); if (!t) return;
+    if (t.dataset.prof) return goPerson(t.dataset.prof, t.dataset.tab);
+    if (t.dataset.b) { if (t.dataset.via) { curD = t.dataset.via; renderDistrict(); } return openBuilding(t.dataset.b); }
+    if (t.dataset.v) return openVenue(t.dataset.v);
+    if (t.dataset.d) { if (t.dataset.go) { curD = t.dataset.d; renderDistrict(); location.hash = 'explore'; return; } return pickDistrict(t.dataset.d, true); }
     if (t.dataset.venue) return approach(t.dataset.venue);
-    if (t.dataset.prof) return openProfile(t.dataset.prof);
     if (t.dataset.dl) return downloadCsv(t.dataset.dl);
     if (t.dataset.copy) return copyCsv(t.dataset.copy, t);
     if (t.dataset.consent) {
-      if (!needEthics(null)) { closeProfile(); return; }
+      if (!needEthics(null)) return;
       const p = W.byId[t.dataset.consent], st = invite(p, 'door');
       diary('Recruitment', 'Visited ' + p.name + ' (' + p.id + ') at home to request consent: ' + STATUS[st][0].toLowerCase() + '.');
-      save(); renderHeader(); openProfile(p.id); route(); return;
+      save(); renderHeader(); renderPerson(); return;
     }
     switch (t.id) {
-      case 'dlgClose': closeProfile(); break;
-      case 'archGo': archives(); break;
+      case 'dlgClose': closeDlg(); break;
+      case 'tabAbout': curTab = 'about'; renderPerson(); break;
+      case 'tabTasks': curTab = 'tasks'; renderPerson(); break;
+      case 'runTasks': runTasks(); break;
+      case 'prevP': stepPerson(-1); break;
+      case 'nextP': stepPerson(1); break;
+      case 'nextTodo': stepPerson('todo'); break;
+      case 'pEnrol': { const pg = $('#pProg').value, p = W.byId[curP]; enrolIds([p.id], pg); taskMsg = 'Enrolled in ' + L.PROG_BY[pg].label + '.'; diary('Programme', 'Week ' + S.week + ': enrolled ' + p.name + ' (' + p.id + ') in "' + L.PROG_BY[pg].label + '".'); save(); renderPerson(); break; }
       case 'sampGo': drawSample(); break;
       case 'regPrev': regPage--; renderRegistry(); break;
       case 'regNext': regPage++; renderRegistry(); break;
-      case 'surveyGo': runSurvey(); break;
-      case 'surveyNone': $$('#surveyChecks input').forEach((c) => { c.checked = false; }); break;
-      case 'measGo': runMeasures(); break;
       case 'grpGo': setGroup(); break;
       case 'grpRand': randomise(); break;
       case 'progGo': enrol(); break;
@@ -473,17 +569,16 @@
   });
   document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-d],g[data-prof]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
   document.addEventListener('change', (e) => {
-    const t = e.target;
-    if (t.dataset && t.dataset.tick) { if (t.checked) sel.add(t.dataset.tick); else sel.delete(t.dataset.tick); renderLab(); }
-    else if (t.id === 'hhFilter') renderHouseholds();
-    else if (t.id === 'studyFile') readStudy(t.files && t.files[0]);
+    const t = e.target, ds = t.dataset || {};
+    if (ds.tick) { if (t.checked) sel.add(ds.tick); else sel.delete(ds.tick); renderLab(); }
+    else if (ds.pq || ds.pm) { const arr = ds.pq ? S.proto.q : S.proto.m, id = ds.pq || ds.pm, i = arr.indexOf(id); if (t.checked && i < 0) arr.push(id); if (!t.checked && i >= 0) arr.splice(i, 1); save(); }
     else if (t.id === 'showSel') renderLab();
     else if (t.id === 'regD') { regPage = 0; renderRegistry(); }
+    else if (t.id === 'studyFile') readStudy(t.files && t.files[0]);
   });
   document.addEventListener('input', (e) => { if (e.target.id === 'regQ') { regPage = 0; renderRegistry(); } });
-  document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('details.hh') && e.target.open) fillHousehold(e.target); }, true);
   $('#ethForm').addEventListener('submit', submitEthics);
-  $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeProfile(); });
+  $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeDlg(); });
   window.addEventListener('hashchange', route);
 
   let code = 'SOC294';
