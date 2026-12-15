@@ -1,0 +1,204 @@
+<header class="top"><div class="wrap">
+  <div class="row">
+    <div class="brand"><h1>Little <i>Red</i> Lab</h1><small>A synthetic Singapore for learning how data comes into existence</small></div>
+    <div class="stats" id="stats" aria-live="polite"></div>
+  </div>
+  <nav class="tabs" aria-label="Sections">
+    <a href="#explore">Explore Singapore</a><a href="#registry">Population registry</a><a href="#lab">Research lab</a><a href="#ethics">Ethics committee</a><a href="#data">Data repository</a><a href="#journal">Research journal</a><a href="#guide">Guide</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<section class="panel" id="p-explore">
+  <div class="grid2">
+    <div class="card">
+      <h2>Twelve research districts</h2>
+      <svg id="map" viewBox="0 0 200 112" role="img" aria-label="Stylised map of Singapore with twelve research districts"></svg>
+      <p class="small muted">Stylised map, not to scale. District names are real; every resident and statistic is simulated for teaching.</p>
+    </div>
+    <div class="card">
+      <h3>Districts and research themes</h3>
+      <div class="dlist" id="dList"></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="line"><h2 id="dName"></h2><span class="chip">Simulated data</span></div>
+    <p class="muted small" id="dThemes"></p>
+    <div class="tiles" id="dTiles"></div>
+  </div>
+  <div class="card">
+    <h2>Places to recruit</h2>
+    <p class="small muted">Where you find people decides who you find. Each place draws a different crowd.</p>
+    <div class="venues" id="venues"></div>
+    <div id="venueOut" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <div class="line"><h2>Homes</h2>
+      <div class="field"><select id="hhFilter" aria-label="Housing type"></select></div>
+      <span class="small muted" id="hhCount"></span></div>
+    <p class="small muted">Open a household to see who lives there. Visit a resident's profile to request consent at the door.</p>
+    <div class="hhlist" id="hhList"></div>
+  </div>
+</section>
+
+<section class="panel" id="p-registry">
+  <div class="card">
+    <h2>Draw a random sample</h2>
+    <p class="small muted">The registry lists every adult resident, so it works as a sampling frame. Invitations go out by letter. Some people will not reply at first and some will decline.</p>
+    <div class="line end">
+      <div class="field"><label for="sampN">Number of adults</label><input type="number" id="sampN" min="1" max="600" value="60" style="width:110px"></div>
+      <div class="field"><label for="sampFrom">Drawn from</label><select id="sampFrom"></select></div>
+      <button class="primary" id="sampGo">Draw and invite</button>
+    </div>
+    <p class="small" id="sampMsg" aria-live="polite"></p>
+  </div>
+  <div class="card">
+    <div class="line end"><h2>Residents and households</h2>
+      <div class="field"><label for="regD">District</label><select id="regD"></select></div>
+      <div class="field"><label for="regQ">Name or ID contains</label><input type="text" id="regQ" style="width:180px"></div>
+      <span class="small muted" id="regInfo"></span>
+      <button id="regPrev">Previous</button><button id="regNext">Next</button>
+    </div>
+    <div class="tablebox"><table id="regTable"></table></div>
+  </div>
+</section>
+
+<section class="panel" id="p-lab">
+  <div class="card">
+    <div class="line"><h3>My research lab</h3></div>
+    <h2 id="labTitle"></h2>
+    <p class="small muted" id="labSub"></p>
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div><h3>Recruitment progress</h3><div class="line"><div class="progress" style="flex:1"><i id="progBar"></i></div><b class="mono" id="progPct"></b></div></div>
+      <div><h3>Consented participants by district</h3><div class="bars" id="distBars"></div></div>
+    </div>
+  </div>
+  <div id="log" aria-live="polite">Recruit residents from Explore Singapore or the Population registry. Then tick participants below and choose what to do.</div>
+  <div class="grid3">
+    <div class="card">
+      <h3>Questionnaire</h3>
+      <div class="checks" id="surveyChecks"></div>
+      <div class="line"><button class="primary" id="surveyGo">Administer to ticked</button><button id="surveyNone">Clear</button></div>
+    </div>
+    <div class="card">
+      <h3>Measurements</h3>
+      <div class="checks" id="measChecks"></div>
+      <div class="line"><button class="primary" id="measGo">Measure ticked</button></div>
+      <p class="small muted">Measurements can be repeated at follow-up visits. Each one is stamped with the study week.</p>
+    </div>
+    <div class="card">
+      <h3>Groups</h3>
+      <div class="line"><select id="grpSet" aria-label="Group to assign"><option value="">No group</option><option>A</option><option>B</option><option>C</option><option>D</option></select><button id="grpGo">Put ticked in group</button></div>
+      <div class="line"><select id="grpK" aria-label="Number of groups"><option value="2">2 groups</option><option value="3">3 groups</option><option value="4">4 groups</option></select><button id="grpRand">Randomise ticked</button></div>
+      <h3>Programme</h3>
+      <div class="line"><select id="progSel" aria-label="Programme"></select><button id="progGo">Enrol ticked</button></div>
+      <h3>Study clock</h3>
+      <div class="line"><select id="waitSel" aria-label="Time to advance"><option value="1">Advance 1 week</option><option value="4">Advance 4 weeks</option><option value="12">Advance 12 weeks</option></select><button id="waitGo">Advance</button></div>
+      <h3>Awaiting response</h3>
+      <div class="line"><button id="recontact">Contact them again</button></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="line">
+      <h2>Participants</h2>
+      <select id="showSel" aria-label="Which residents to show"></select>
+      <button id="tickAll">Tick all shown</button><button id="tickNone">Untick all</button>
+      <span class="small muted" id="selCount"></span>
+    </div>
+    <div class="tablebox"><table id="partTable"></table></div>
+  </div>
+</section>
+
+<section class="panel" id="p-ethics">
+  <div class="card">
+    <h2>Research ethics application</h2>
+    <p class="small muted">Submit this before you recruit anyone. It is a teaching exercise and is approved automatically. It is not a real institutional ethics approval. You can amend it later, and every amendment is logged in your research journal.</p>
+    <p class="banner" id="ethStatus"></p>
+    <form class="eth" id="ethForm">
+      <div class="field wide"><label for="e_title">Research title</label><input type="text" id="e_title" maxlength="140" required></div>
+      <div class="field wide"><label for="e_question">Research question and hypothesis</label><textarea id="e_question" required></textarea></div>
+      <div class="field"><label for="e_design">Study design</label><select id="e_design" required><option value="">Choose a design</option><option>Cross-sectional study</option><option>Cohort study</option><option>Case-control study</option><option>Randomised controlled trial</option><option>Before-and-after study</option></select></div>
+      <div class="field"><label for="e_target">Target sample size</label><input type="number" id="e_target" min="5" max="2000" required></div>
+      <div class="field wide"><label for="e_population">Target population, with inclusion and exclusion criteria</label><textarea id="e_population" required></textarea></div>
+      <div class="field wide"><label for="e_sampling">Sampling strategy and sample size justification</label><textarea id="e_sampling" required></textarea></div>
+      <div class="field wide"><label for="e_analysis">Proposed statistical analysis</label><textarea id="e_analysis"></textarea></div>
+      <label class="ck wide"><input type="checkbox" id="e_consent" required> I will ask every participant for informed consent and accept a refusal.</label>
+      <label class="ck wide"><input type="checkbox" id="e_risk" required> I have considered the risks and benefits to participants.</label>
+      <label class="ck wide"><input type="checkbox" id="e_privacy" required> I will keep participants' data confidential and report results without names.</label>
+      <div class="line wide"><button class="primary" type="submit" id="ethGo">Submit application</button><span class="small" id="ethMsg" aria-live="polite"></span></div>
+    </form>
+  </div>
+</section>
+
+<section class="panel" id="p-data">
+  <div class="card">
+    <h2>Your study files</h2>
+    <p class="small muted">Files are plain CSV, ready for <span class="mono">read.csv()</span> in R and for Excel. Blank means not asked. NA means the question did not apply, was skipped, or the person preferred not to answer.</p>
+    <div class="tablebox"><table id="fileTable"></table></div>
+    <div id="copyBox" hidden><h3>Copy this text into a file ending in .csv</h3><textarea class="csv" id="copyText" readonly aria-label="CSV text"></textarea></div>
+  </div>
+  <div class="card"><div class="line"><h2>Participants preview</h2><span class="small muted" id="pfInfo"></span></div><div class="tablebox"><table id="pfTable"></table></div></div>
+  <div class="card"><div class="line"><h2>Measurements preview</h2><span class="small muted" id="mfInfo"></span></div><div class="tablebox"><table id="mfTable"></table></div></div>
+  <div class="card">
+    <h2>Class code and reset</h2>
+    <div class="line end">
+      <div class="field"><label for="codeIn">Class code</label><input type="text" id="codeIn" maxlength="24" style="width:170px"></div>
+      <button id="codeGo">Switch to this code</button>
+    </div>
+    <p class="small muted">Everyone who uses the same class code meets the same residents. Your study is saved in this browser only, separately for each code, so export your files before you change device.</p>
+    <div class="line"><button class="danger" id="resetAsk">Delete my study</button><span id="resetConfirm" hidden><span class="small">This removes your participants, data and journal. </span><button class="danger" id="resetYes">Yes, delete it</button> <button id="resetNo">Keep it</button></span></div>
+  </div>
+</section>
+
+<section class="panel" id="p-journal">
+  <div class="card">
+    <h2>Research journal</h2>
+    <p class="small muted">Recruitment, questionnaires, measurements, protocol changes and clock changes are logged here automatically. Add your own notes on decisions and reflections.</p>
+    <div class="field"><label for="noteIn">New note</label><textarea id="noteIn"></textarea></div>
+    <div class="line"><button class="primary" id="noteGo">Add note</button></div>
+    <div id="entries"></div>
+  </div>
+</section>
+
+<section class="panel" id="p-guide">
+  <div class="card"><div class="prose">
+    <h2>How a study works here</h2>
+    <ol>
+      <li><b>Plan.</b> Choose a question and submit your ethics application.</li>
+      <li><b>Recruit.</b> Draw a random sample from the registry, approach people at a place in a district, or visit homes. Each route reaches different people.</li>
+      <li><b>Get consent.</b> Each adult agrees, declines or does not respond. Everyone you invite stays in your participants file, so you can report a response rate and see who is missing.</li>
+      <li><b>Collect data.</b> In the research lab, tick participants, then administer questionnaire items or take measurements. For a trial, randomise into groups, enrol each group in a programme, advance the study clock and measure again.</li>
+      <li><b>Export.</b> Download your files from the data repository and analyse them in R.</li>
+    </ol>
+    <h2>Study ideas</h2>
+    <ul>
+      <li><b>Hawker centre study.</b> Are hawker meals and working hours associated with body mass index?</li>
+      <li><b>MRT commuter study.</b> Does a longer commute go with worse sleep, more stress and lower job satisfaction?</li>
+      <li><b>The tuition effect.</b> Do children with more tuition score higher once you account for household income and earlier results?</li>
+      <li><b>Ageing in Singapore.</b> How do living arrangements relate to loneliness and wellbeing?</li>
+      <li><b>10,000 Steps Challenge.</b> Randomise residents to a programme and compare changes in health measures.</li>
+      <li><b>Green estate study.</b> Do residents of greener districts move more and feel better?</li>
+    </ul>
+    <h2>What makes it behave like fieldwork</h2>
+    <ul>
+      <li>Residents under 18 cannot be recruited. Parents can answer questions about a school-age child.</li>
+      <li>People decline, fail to respond, skip questions and withdraw, and none of this happens at random.</li>
+      <li>Long questionnaires get more skipped answers.</li>
+      <li>Some answers are shaded by what people like to say about themselves.</li>
+      <li>Every measurement carries error, so a repeat visit gives a slightly different value.</li>
+      <li>Not everyone sticks to a programme, and effects build up over weeks.</li>
+      <li>Members of one household resemble each other.</li>
+      <li>No result is guaranteed to be statistically significant.</li>
+    </ul>
+    <p class="banner">Little Red Lab is a simulation. Its residents, households and every number are generated by a statistical model built for teaching. District names are real, but nothing here describes real people or the real districts. The idea is inspired by The Islands, created by Dr Michael Bulmer at the University of Queensland. Little Red Lab is an independent tool with its own model and interface.</p>
+  </div></div>
+  <div class="card"><h2>Codebook</h2>
+    <h3>Registry details, known for everyone</h3><div class="tablebox"><table id="cbReg"></table></div>
+    <h3>Questionnaire items</h3><div class="tablebox"><table id="cbSurvey"></table></div>
+    <h3>Measurements</h3><div class="tablebox"><table id="cbMeas"></table></div>
+    <h3>Programmes</h3><div class="tablebox"><table id="cbProg"></table></div>
+  </div>
+</section>
+</main>
+<dialog id="dlg" aria-label="Resident profile"><div class="prof" id="prof"></div></dialog>
