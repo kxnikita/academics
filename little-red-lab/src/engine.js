@@ -429,18 +429,124 @@
 
   /* ---- measurements: repeatable, with error, and they respond to programmes ---- */
   const MEASURES = [
-    { id: 'height_cm', key: 'height', label: 'Height', unit: 'cm', sd: 0.5, lo: 130, hi: 205, dp: 1, dom: 'Physical health' },
-    { id: 'weight_kg', key: 'bmi', label: 'Weight', unit: 'kg', sd: 0.6, lo: 30, hi: 180, dp: 1, dom: 'Physical health' },
-    { id: 'systolic_bp', key: 'sbp', label: 'Systolic blood pressure', unit: 'mmHg', sd: 6, lo: 80, hi: 220, dp: 0, dom: 'Physical health' },
-    { id: 'diastolic_bp', key: 'dbp', label: 'Diastolic blood pressure', unit: 'mmHg', sd: 4.5, lo: 45, hi: 130, dp: 0, dom: 'Physical health' },
-    { id: 'cholesterol', key: 'chol', label: 'Total cholesterol', unit: 'mmol/L', sd: 0.25, lo: 2.5, hi: 10, dp: 1, dom: 'Physical health' },
-    { id: 'glucose', key: 'glucose', label: 'Fasting blood glucose', unit: 'mmol/L', sd: 0.3, lo: 3.2, hi: 18, dp: 1, dom: 'Physical health' },
-    { id: 'heart_rate', key: 'hr', label: 'Resting heart rate', unit: 'bpm', sd: 3, lo: 40, hi: 130, dp: 0, dom: 'Physical health' },
-    { id: 'daily_steps', key: 'steps', label: 'Daily steps, 7-day pedometer average', unit: 'steps', sd: 900, lo: 300, hi: 30000, dp: -2, dom: 'Lifestyle' },
-    { id: 'stress_score', key: 'stress', label: 'Perceived stress scale', unit: '0–40', sd: 2.5, lo: 0, hi: 40, dp: 0, dom: 'Mental wellbeing' },
-    { id: 'wellbeing_index', key: 'wellbeing', label: 'Wellbeing index', unit: '0–100', sd: 6, lo: 0, hi: 100, dp: 0, dom: 'Mental wellbeing' },
-    { id: 'sleep_quality', key: 'sleepq', label: 'Sleep quality this week', unit: '1–10', sd: 0.8, lo: 1, hi: 10, dp: 0, dom: 'Mental wellbeing' }
+    { id: 'height_cm', cat: 'Physiology', mins: 1, key: 'height', label: 'Height', unit: 'cm', sd: 0.5, lo: 130, hi: 205, dp: 1, dom: 'Physical health' },
+    { id: 'weight_kg', cat: 'Physiology', mins: 1, key: 'bmi', label: 'Weight', unit: 'kg', sd: 0.6, lo: 30, hi: 180, dp: 1, dom: 'Physical health' },
+    { id: 'systolic_bp', cat: 'Physiology', mins: 2, key: 'sbp', label: 'Systolic blood pressure', unit: 'mmHg', sd: 6, lo: 80, hi: 220, dp: 0, dom: 'Physical health' },
+    { id: 'diastolic_bp', cat: 'Physiology', mins: 2, key: 'dbp', label: 'Diastolic blood pressure', unit: 'mmHg', sd: 4.5, lo: 45, hi: 130, dp: 0, dom: 'Physical health' },
+    { id: 'cholesterol', cat: 'Physiology', mins: 5, key: 'chol', label: 'Total cholesterol', unit: 'mmol/L', sd: 0.25, lo: 2.5, hi: 10, dp: 1, dom: 'Physical health' },
+    { id: 'glucose', cat: 'Physiology', mins: 2, key: 'glucose', label: 'Blood glucose, finger-prick', unit: 'mmol/L', sd: 0.3, lo: 3.2, hi: 18, dp: 1, dom: 'Physical health' },
+    { id: 'heart_rate', cat: 'Physiology', mins: 1, key: 'hr', label: 'Pulse', unit: 'bpm', sd: 3, lo: 40, hi: 130, dp: 0, dom: 'Physical health' },
+    { id: 'daily_steps', cat: 'Physiology', mins: 2, key: 'steps', label: 'Daily steps, 7-day pedometer average', unit: 'steps', sd: 900, lo: 300, hi: 30000, dp: -2, dom: 'Lifestyle' },
+    { id: 'stress_score', cat: 'Mood and wellbeing scales', mins: 4, key: 'stress', label: 'Perceived stress scale', unit: '0–40', sd: 2.5, lo: 0, hi: 40, dp: 0, dom: 'Mental wellbeing' },
+    { id: 'wellbeing_index', cat: 'Mood and wellbeing scales', mins: 3, key: 'wellbeing', label: 'Wellbeing index', unit: '0–100', sd: 6, lo: 0, hi: 100, dp: 0, dom: 'Mental wellbeing' },
+    { id: 'sleep_quality', cat: 'Mood and wellbeing scales', mins: 1, key: 'sleepq', label: 'Sleep quality this week', unit: '1–10', sd: 0.8, lo: 1, hi: 10, dp: 0, dom: 'Mental wellbeing' }
   ];
+  /* short tasks whose results move within a visit */
+  MEASURES.push(
+    { id: 'waist_cm', key: 'waist', acute: true, cat: 'Physiology', mins: 1, label: 'Waist circumference', unit: 'cm', sd: 1, lo: 50, hi: 160, dp: 1, dom: 'Physical health' },
+    { id: 'body_temp', key: 'temp', acute: true, cat: 'Physiology', mins: 1, label: 'Body temperature', unit: '°C', sd: 0.12, lo: 35, hi: 40, dp: 1, dom: 'Physical health' },
+    { id: 'peak_flow', key: 'peakflow', acute: true, cat: 'Physiology', mins: 2, label: 'Peak flow meter', unit: 'L/min', sd: 18, lo: 120, hi: 800, dp: 0, dom: 'Physical health' },
+    { id: 'reaction_time', key: 'rt', acute: true, cat: 'Mental tasks', mins: 3, label: 'Reaction time, light flash', unit: 'ms', sd: 16, lo: 140, hi: 900, dp: 0, dom: 'Mental tasks', practice: -3, pmax: 5 },
+    { id: 'stroop', key: 'stroop', acute: true, cat: 'Mental tasks', mins: 3, label: 'Stroop test, interference', unit: 'seconds', sd: 3, lo: 12, hi: 120, dp: 1, dom: 'Mental tasks', practice: -1, pmax: 4 },
+    { id: 'memory_cards', key: 'memory', acute: true, cat: 'Mental tasks', mins: 5, label: 'Memory test cards', unit: 'cards of 20', sd: 1.5, lo: 0, hi: 20, dp: 0, dom: 'Mental tasks', practice: 0.4, pmax: 3 },
+    { id: 'mental_arithmetic', key: 'arith', acute: true, cat: 'Mental tasks', mins: 4, label: 'Mental arithmetic, 4 minutes', unit: 'correct answers', sd: 3, lo: 0, hi: 80, dp: 0, dom: 'Mental tasks', practice: 0.8, pmax: 3 },
+    { id: 'mood_now', key: 'mood', acute: true, cat: 'Mood and wellbeing scales', mins: 1, label: 'Mood right now', unit: '0–100', sd: 6, lo: 0, hi: 100, dp: 0, dom: 'Mental wellbeing' },
+    { id: 'alertness', key: 'alert', acute: true, cat: 'Mood and wellbeing scales', mins: 1, label: 'Alertness right now', unit: '1–10', sd: 0.7, lo: 1, hi: 10, dp: 0, dom: 'Mental wellbeing' },
+    { id: 'balance_eyes_closed', key: 'balance', acute: true, cat: 'Coordination and strength', mins: 2, label: 'Balance test, eyes closed', unit: 'seconds', sd: 4, lo: 1, hi: 60, dp: 0, dom: 'Physical health', practice: 1, pmax: 2 },
+    { id: 'timed_up_and_go', key: 'tug', acute: true, cat: 'Coordination and strength', mins: 2, label: 'Timed up and go test', unit: 'seconds', sd: 0.5, lo: 4, hi: 40, dp: 1, dom: 'Physical health' },
+    { id: 'grip_strength', key: 'grip', acute: true, cat: 'Coordination and strength', mins: 2, label: 'Grip strength', unit: 'kg', sd: 1.8, lo: 5, hi: 80, dp: 1, dom: 'Physical health' }
+  );
+  /* stable person-level scores for the short tasks, derived from the resident so the population itself is unchanged */
+  function abase(p, w) {
+    if (p._a) return p._a;
+    const q = makeRng(w.code + '|acute|' + p.id), n = () => q.norm(), M = p.sex === 'M', age = p.age, b = p.base;
+    p._a = {
+      waist: (M ? 84 : 76) + 2.4 * (b.bmi - 23) + 0.08 * (age - 40) + 3 * n(), temp: 36.6 + 0.2 * n(),
+      peakflow: (M ? 560 : 420) - 2.2 * Math.max(0, age - 35) + 1.6 * (b.height - (M ? 171 : 159)) - (p.smoker ? 45 : 0) + 45 * n(),
+      rt: 240 + 1.5 * Math.max(0, age - 25) - 8 * (p.sleep - 7) + 25 * n(), stroop: 38 + 0.35 * (age - 40) - 1.5 * (p.edu - 2.5) + 6 * n(),
+      memory: 11 - 0.06 * (age - 40) + 0.5 * (p.edu - 2.5) + 0.4 * (p.sleep - 7) + 1.8 * n(), arith: 28 + 4 * (p.edu - 2.5) - 0.12 * (age - 40) + 6 * n(),
+      mood: 50 + 4 * (p.lifeSat - 6.7) + 8 * n(), alert: 6.2 + 0.5 * (p.sleep - 7) + 1.1 * n(),
+      balance: Math.max(3, 28 - 0.55 * (age - 40) + 0.8 * p.exercise + 8 * n()), tug: 7 + 0.09 * Math.max(0, age - 45) + 0.1 * (b.bmi - 23) + 0.9 * n(),
+      grip: (M ? 42 : 27) - 0.22 * Math.max(0, age - 40) + 0.6 * p.exercise + 5 * n()
+    };
+    return p._a;
+  }
+  /* treatments: each effect rises to its peak tp minutes after the treatment ends, then fades */
+  const tol = (p) => Math.max(0.35, 1 - 0.12 * p.kopi);
+  function compFx(c) {
+    const fx = [];
+    if (c.caf) { const k = c.caf / 80; fx.push({ key: 'rt', tp: 40, amp: (p) => -14 * k * tol(p) }, { key: 'alert', tp: 40, amp: (p) => 1.2 * k * tol(p) }, { key: 'stroop', tp: 40, amp: (p) => -2.5 * k * tol(p) }, { key: 'arith', tp: 40, amp: (p) => 1.0 * k * tol(p) }, { key: 'hr', tp: 40, amp: (p) => 3 * k * tol(p) }, { key: 'sbp', tp: 40, amp: (p) => 3 * k * tol(p) }); }
+    if (c.gl) { const g = c.gl / 25; fx.push({ key: 'glucose', tp: 35, amp: (p) => 1.0 * g * (p.cond.dm ? 1.8 : 1) * (1 + 0.04 * (p.base.bmi - 23)) }, { key: 'mood', tp: 15, amp: () => 1.0 * g }); }
+    if (c.meal) fx.push({ key: 'alert', tp: 60, amp: () => -1.0 }, { key: 'rt', tp: 60, amp: () => 8 }, { key: 'arith', tp: 60, amp: () => -1.5 });
+    if (c.expect) fx.push({ key: 'alert', tp: 10, amp: () => 0.4 }, { key: 'rt', tp: 10, amp: () => -3 });
+    if (c.warm) fx.push({ key: 'mood', tp: 5, amp: () => 1 });
+    return fx;
+  }
+  const F = (key, amp, tp) => ({ key: key, tp: tp, amp: typeof amp === 'function' ? amp : () => amp });
+  const TREATS = [
+    { id: 'kopi_o', cat: 'Hot drinks', mins: 5, label: 'Kopi-O, 250 mL', c: { caf: 100, gl: 12, expect: 1, warm: 1 } },
+    { id: 'kopi_o_kosong', cat: 'Hot drinks', mins: 5, label: 'Kopi-O kosong (no sugar), 250 mL', c: { caf: 100, expect: 1, warm: 1 } },
+    { id: 'kopi_decaf', cat: 'Hot drinks', mins: 5, label: 'Decaffeinated kopi-O, 250 mL', c: { caf: 4, gl: 12, expect: 1, warm: 1 } },
+    { id: 'teh', cat: 'Hot drinks', mins: 5, label: 'Teh, 250 mL', c: { caf: 50, gl: 14, warm: 1 } },
+    { id: 'green_tea', cat: 'Hot drinks', mins: 5, label: 'Green tea, 250 mL', c: { caf: 30, warm: 1 } },
+    { id: 'malt_drink', cat: 'Hot drinks', mins: 5, label: 'Hot malted chocolate drink, 250 mL', c: { caf: 5, gl: 18, warm: 1 } },
+    { id: 'warm_water', cat: 'Hot drinks', mins: 5, label: 'Warm water, 250 mL', c: { warm: 1 } },
+    { id: 'water', cat: 'Cold drinks', mins: 5, label: 'Water, 250 mL', c: {} },
+    { id: 'sugar_water', cat: 'Cold drinks', mins: 5, label: 'Sugar water, 250 mL', c: { gl: 25 } },
+    { id: 'barley', cat: 'Cold drinks', mins: 5, label: 'Barley water, 250 mL', c: { gl: 15 } },
+    { id: 'soy_milk', cat: 'Cold drinks', mins: 5, label: 'Soya bean milk, 250 mL', c: { gl: 9 } },
+    { id: 'isotonic', cat: 'Cold drinks', mins: 5, label: 'Isotonic drink, 250 mL', c: { gl: 15 } },
+    { id: 'cola', cat: 'Cold drinks', mins: 5, label: 'Cola, caffeinated, 250 mL', c: { caf: 30, gl: 27 } },
+    { id: 'cola_zero', cat: 'Cold drinks', mins: 5, label: 'Cola, sugar-free, 250 mL', c: { caf: 30 } },
+    { id: 'energy', cat: 'Cold drinks', mins: 5, label: 'Energy drink, 250 mL', c: { caf: 80, gl: 27, expect: 1 } },
+    { id: 'energy_sf', cat: 'Cold drinks', mins: 5, label: 'Energy drink, sugar-free, 250 mL', c: { caf: 80, expect: 1 } },
+    { id: 'energy_decaf', cat: 'Cold drinks', mins: 5, label: 'Energy drink, caffeine-free, 250 mL', c: { gl: 27, expect: 1 } },
+    { id: 'kaya_toast', cat: 'Food', mins: 10, label: 'Kaya toast, 2 slices', c: { gl: 22 } },
+    { id: 'chicken_rice', cat: 'Food', mins: 20, label: 'Chicken rice, 1 plate', c: { gl: 45, meal: 1 } },
+    { id: 'banana', cat: 'Food', mins: 5, label: 'Banana, 100 g', c: { gl: 12 } },
+    { id: 'fruit_plate', cat: 'Food', mins: 10, label: 'Cut fruit, 150 g', c: { gl: 10 } },
+    { id: 'curry_puff', cat: 'Food', mins: 5, label: 'Curry puff, 1 piece', c: { gl: 14 } },
+    { id: 'dark_chocolate', cat: 'Food', mins: 5, label: 'Dark chocolate (70% cocoa), 50 g', c: { caf: 20, gl: 9 }, fx: [F('mood', 2, 10)] },
+    { id: 'milk_chocolate', cat: 'Food', mins: 5, label: 'Milk chocolate, 50 g', c: { caf: 5, gl: 18 }, fx: [F('mood', 2, 10)] },
+    { id: 'walk20', cat: 'Exercise', mins: 20, label: 'Brisk walk, 20 minutes', fx: [F('hr', 22, 3), F('mood', 6, 15), F('stress', -2, 20), F('alert', 0.8, 10), F('temp', 0.3, 3), F('glucose', -0.3, 30)] },
+    { id: 'stairs5', cat: 'Exercise', mins: 5, label: 'Stair climbing, 5 minutes', fx: [F('hr', 30, 2), F('alert', 0.6, 5), F('temp', 0.2, 3), F('sbp', 8, 2)] },
+    { id: 'taichi15', cat: 'Exercise', mins: 15, label: 'Tai chi, 15 minutes', fx: [F('stress', -3, 15), F('balance', 2, 10), F('mood', 3, 10), F('hr', -2, 10)] },
+    { id: 'sit10', cat: 'Environment', mins: 10, label: 'Sit quietly, 10 minutes', fx: [] },
+    { id: 'sit30', cat: 'Environment', mins: 30, label: 'Sit quietly, 30 minutes', fx: [] },
+    { id: 'nap20', cat: 'Environment', mins: 20, label: 'Nap, 20 minutes', fx: [F('alert', 1.5, 20), F('rt', -8, 20), F('memory', 0.8, 20), F('arith', 1.5, 20)] },
+    { id: 'heat15', cat: 'Environment', mins: 15, label: 'Sit outdoors at 33°C, 15 minutes', fx: [F('temp', 0.5, 5), F('hr', 8, 5), F('arith', -2, 5), F('mood', -4, 5), F('alert', -0.6, 5)] },
+    { id: 'aircon15', cat: 'Environment', mins: 15, label: 'Sit in air-conditioning at 18°C, 15 minutes', fx: [F('temp', -0.2, 5), F('alert', 0.3, 5)] },
+    { id: 'cat10', cat: 'Environment', mins: 10, label: 'Sit with a community cat, 10 minutes', fx: [F('mood', 5, 5), F('stress', -3, 8), F('hr', -3, 8)] },
+    { id: 'breathing10', cat: 'Environment', mins: 10, label: 'Guided breathing, 10 minutes', fx: [F('stress', -4, 8), F('hr', -4, 8), F('sbp', -3, 8), F('mood', 2, 8)] },
+    { id: 'massage10', cat: 'Environment', mins: 10, label: 'Massage chair, 10 minutes', fx: [F('stress', -3, 8), F('mood', 4, 8), F('sbp', -2, 8)] },
+    { id: 'chat30', cat: 'Environment', mins: 30, label: 'Chat with a neighbour, 30 minutes', fx: [F('mood', (p) => 3 + 1.0 * (p.lonely - 4.6), 5), F('stress', -1, 8)] },
+    { id: 'scroll30', cat: 'Environment', mins: 30, label: 'Scroll social media, 30 minutes', fx: [F('mood', -3, 5), F('stress', 1, 5), F('alert', -0.3, 5), F('rt', 5, 5)] },
+    { id: 'comedy15', cat: 'Environment', mins: 15, label: 'Watch a comedy clip, 15 minutes', fx: [F('mood', 7, 5), F('stress', -2, 8)] },
+    { id: 'prices5', cat: 'Environment', mins: 5, label: 'Read a news story on the rising cost of living, 5 minutes', fx: [F('stress', (p) => 1 + 0.8 * (p.finStress - 1), 5), F('arith', (p) => -0.9 * (p.finStress - 1), 5), F('memory', (p) => -0.35 * (p.finStress - 1), 5), F('mood', -3, 5)] },
+    { id: 'geology5', cat: 'Environment', mins: 5, label: 'Read a news story on local geology, 5 minutes', fx: [] },
+    { id: 'classical10', cat: 'Music', mins: 10, label: 'Classical music, 10 minutes', fx: [F('stress', -2.5, 8), F('hr', -3, 8), F('mood', 2, 8)] },
+    { id: 'pop10', cat: 'Music', mins: 10, label: 'Pop music, 10 minutes', fx: [F('mood', 4, 5), F('alert', 0.4, 5)] },
+    { id: 'metal10', cat: 'Music', mins: 10, label: 'Heavy metal music, 10 minutes', fx: [F('hr', 5, 5), F('arith', -1.5, 3), F('stress', 1, 5), F('mood', (p) => (p.age < 35 ? 3 : -3), 5)] },
+    { id: 'whitenoise10', cat: 'Music', mins: 10, label: 'White noise, 10 minutes', fx: [] }
+  ];
+  TREATS.forEach((t) => { t.fx = (t.fx || []).concat(t.c ? compFx(t.c) : []); });
+  const curve = (dt, tp) => (dt <= 0 ? 0 : (dt / tp) * Math.exp(1 - dt / tp));
+  function acuteFx(p, key, st) {
+    if (!st || !st.ev) return 0; let v = 0;
+    for (const e of st.ev) { const t = TREAT_BY[e.id]; if (!t) continue; for (const f of t.fx) if (f.key === key) v += f.amp(p) * p.resp * curve(st.clock - e.t + f.tp * 0.25, f.tp); }
+    return v;
+  }
+  /* documents: records a participant may agree to share; they carry no recall or reporting bias */
+  const DOCS = [
+    { id: 'payslip', label: 'Payslip or CPF statement', unit: 'S$ per month', share: 0.6, get: (p) => (p.hours > 0 ? Math.round(p.income / 10) * 10 : 'NA') },
+    { id: 'clinic_record', label: 'Clinic attendance record, past year', unit: 'visits', share: 0.8, get: (p) => p.gpVisits },
+    { id: 'step_history', label: 'Phone step history, past 4 weeks', unit: 'steps per day', share: 0.85, get: (p) => Math.round(p.base.steps / 10) * 10 },
+    { id: 'food_diary', label: 'Food diary, 7 days', unit: 'hawker meals', share: 0.7, get: (p) => p.hawker },
+    { id: 'sleep_diary', label: 'Sleep diary, 7 nights', unit: 'hours per night', share: 0.7, get: (p, w) => r1(p.sleep - 0.3 + 0.6 * (hashU(w.code + p.id + 'sd') - 0.5)) },
+    { id: 'report_card', label: "Child's report card", unit: 'score 0–100', share: 0.9, get: (p, w) => { const c = parentOf(p, w); return c ? c.score : 'NA'; } }
+  ];
+  function document(p, w, did) { const d = DOC_BY[did]; return hashU(w.code + p.id + 'doc' + did) < d.share ? d.get(p, w) : 'NA'; }
+
   /* effect at full adherence once the programme has bedded in (about 12 weeks) */
   const PROGRAMMES = [
     { id: 'none', label: 'No programme (usual routine)', fx: {} },
@@ -451,7 +557,7 @@
     { id: 'hawker_swap', label: 'Healthier hawker choices coaching', fx: { bmi: -0.35, chol: -0.25, glucose: -0.12 } }
   ];
   const byKey = (arr) => { const o = {}; for (const a of arr) o[a.id] = a; return o; };
-  const MEASURE_BY = byKey(MEASURES), PROG_BY = byKey(PROGRAMMES), SURVEY_BY = byKey(SURVEY);
+  const MEASURE_BY = byKey(MEASURES), PROG_BY = byKey(PROGRAMMES), SURVEY_BY = byKey(SURVEY), TREAT_BY = byKey(TREATS), DOC_BY = byKey(DOCS);
 
   function progEffect(p, key, prog, week) {
     if (!prog || prog.id === 'none') return 0;
@@ -459,9 +565,11 @@
     const w = Math.max(0, week - prog.start);
     return f * p.adh * Math.exp(-w / 52) * p.resp * (1 - Math.exp(-w / 4));
   }
-  function measure(p, mid, week, prog, rnd) {
+  /* st is the visit state { clock, ev: [{id, t}] }; counts holds how often each test has been taken */
+  function measure(p, mid, week, prog, rnd, w, st, counts) {
     const m = MEASURE_BY[mid];
-    let v = p.base[m.key] + progEffect(p, m.key, prog, week);
+    let v = (m.acute ? abase(p, w)[m.key] : p.base[m.key]) + progEffect(p, m.key, prog, week) + acuteFx(p, m.key, st);
+    if (m.practice && counts) { v += m.practice * Math.min(counts[mid] || 0, m.pmax); counts[mid] = (counts[mid] || 0) + 1; }
     if (mid === 'weight_kg') v = v * Math.pow(p.base.height / 100, 2);
     v += m.sd * rnd();
     const k = Math.pow(10, m.dp);
@@ -522,7 +630,7 @@
 
   root.LRL = {
     generate: generate, history: history, siblings: siblings, kin: kin, NOW_YEAR: NOW_YEAR, answer: answer, measure: measure, progEffect: progEffect, withdrawProb: withdrawProb, makeRng: makeRng, hashU: hashU,
-    relation: relation, bio: bio, parentOf: parentOf,
+    relation: relation, bio: bio, parentOf: parentOf, document: document, TREATS: TREATS, DOCS: DOCS, TREAT_BY: TREAT_BY, DOC_BY: DOC_BY,
     DISTRICTS: DISTRICTS, HOUSING: HOUSING, EDU: EDU, EMP: EMP,
     SURVEY: SURVEY, MEASURES: MEASURES, PROGRAMMES: PROGRAMMES, VENUES: VENUES,
     SURVEY_BY: SURVEY_BY, MEASURE_BY: MEASURE_BY, PROG_BY: PROG_BY, VENUE_BY: VENUE_BY

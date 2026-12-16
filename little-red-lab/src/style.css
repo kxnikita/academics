@@ -129,3 +129,9 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
 .unit { border-top: 1px solid var(--line); padding: 8px 0 2px; display: flex; flex-direction: column; gap: 2px; }
 .navline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--line); padding-top: 10px; }
 .done { color: var(--good); font-weight: 600; }
+.visit { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; } .visit .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (max-width: 820px) { .visit { grid-template-columns: minmax(0, 1fr); } }
+.feed { font: 13px/1.6 var(--mono); background: var(--sunken); border-radius: 8px; padding: 8px 12px; max-height: 210px; overflow-y: auto; }
+.bank { min-width: 0; } details.cat { border-top: 1px solid var(--line); padding: 6px 0; } details.cat summary { cursor: pointer; font-family: var(--display); font-weight: 650; font-size: 15px; } details.cat.sub { border: 0; padding: 4px 0 0; } details.cat.sub summary { font: 600 13px var(--body); color: var(--muted); }
+.tasks { display: flex; flex-direction: column; gap: 3px; padding: 6px 0 4px 4px; } .task { display: flex; gap: 8px; align-items: baseline; } .task .link { flex: 0 1 auto; }
+.plus { padding: 0 7px; font-size: 13px; line-height: 1.5; margin-left: auto; color: var(--muted); } .steps { margin: 0 0 8px; padding-left: 22px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; } .steps .plus { margin-left: 6px; }

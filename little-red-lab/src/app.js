@@ -14,12 +14,13 @@
   const sel = new Set();
 
   function gauss() { let u = 0; while (u === 0) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); }
-  function blank(code) { return { code: code, ethics: null, week: 0, parts: {}, order: [], records: [], diary: [], proto: { q: [], m: [] } }; }
+  function blank(code) { return { code: code, ethics: null, week: 0, parts: {}, order: [], records: [], diary: [], proto: { steps: [] } }; }
   function load(code) {
     W = L.generate(code); S = null;
     try { S = JSON.parse(localStorage.getItem(KEY(W.code))); } catch (e) { S = null; }
     if (!S || !S.parts) S = blank(W.code);
-    if (!S.proto) S.proto = { q: [], m: [] };
+    if (!S.proto) S.proto = { steps: [] };
+    if (!S.proto.steps) S.proto = { steps: (S.proto.q || []).map((x) => 'q:' + x).concat((S.proto.m || []).map((x) => 'm:' + x)) };
     adults = W.residents.filter((p) => p.adult);
     sel.clear(); regPage = 0; curP = null;
     try { localStorage.setItem('little-red-lab-code', W.code); } catch (e) { /* storage unavailable */ }
@@ -53,7 +54,7 @@
     let status;
     if (!venue && Math.random() < (part ? 0.4 : p.pAway)) status = 'unavailable';
     else status = p.uConsent < p.pConsent * (venue ? venue.mult : 1) ? 'consented' : 'declined';
-    if (!part) { part = { status: status, via: via, group: '', prog: null, contacts: 0, answers: {}, week: S.week, attempts: 1, last: null }; S.parts[p.id] = part; S.order.push(p.id); }
+    if (!part) { part = { status: status, via: via, group: '', prog: null, contacts: 0, answers: {}, week: S.week, attempts: 1, last: null, counts: {} }; S.parts[p.id] = part; S.order.push(p.id); }
     else { part.status = status; part.attempts++; }
     return status;
   }
@@ -238,50 +239,88 @@
       '</div><div class="fig">' + figure(p) + '</div></div>';
   }
   function consented() { return S.order.filter((id) => S.parts[id].status === 'consented'); }
-  function todo(id) { const part = S.parts[id]; return S.proto.q.some((q) => !(q in part.answers)) || S.proto.m.some((m) => !S.records.some((r) => r.pid === id && r.kind === 'measurement' && r.item === m && r.week === S.week)); }
+  const openCats = new Set(['Survey', 'Documents', 'Physiology']);
+  function todo(id) { return S.proto.steps.length > 0 && S.parts[id].doneWeek !== S.week; }
+  /* ---- task bank ---- */
+  const DOMS = []; L.SURVEY.forEach((q) => { if (DOMS.indexOf(q.dom) < 0) DOMS.push(q.dom); });
+  const CATS = ['Physiology', 'Mood and wellbeing scales', 'Mental tasks', 'Coordination and strength', 'Exercise', 'Hot drinks', 'Cold drinks', 'Food', 'Environment', 'Music'];
+  function stepOk(st) {
+    if (typeof st !== 'string' || st.indexOf(':') < 0) return false;
+    const k = st.slice(0, st.indexOf(':')), v = st.slice(st.indexOf(':') + 1), own = (o) => Object.prototype.hasOwnProperty.call(o, v);
+    return st === 'qall:' || (k === 'q' && own(L.SURVEY_BY)) || (k === 'qd' && DOMS.indexOf(v) >= 0) || (k === 'm' && own(L.MEASURE_BY)) || (k === 't' && own(L.TREAT_BY)) || (k === 'd' && own(L.DOC_BY));
+  }
+  function stepLabel(st) {
+    const k = st.slice(0, st.indexOf(':')), v = st.slice(st.indexOf(':') + 1);
+    return k === 'qall' ? 'Complete survey, all ' + L.SURVEY.length + ' questions' : k === 'q' ? 'Ask: ' + L.SURVEY_BY[v].label : k === 'qd' ? 'Survey section: ' + v : k === 'm' ? L.MEASURE_BY[v].label : k === 't' ? L.TREAT_BY[v].label : L.DOC_BY[v].label;
+  }
+  const clockLabel = (c) => { const m = 540 + Math.round(c); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+  function visitOf(part) { if (!part.visit || part.visit.week !== S.week) part.visit = { week: S.week, clock: 0, ev: [], n: 0, log: [], over: false }; if (!part.counts) part.counts = {}; return part.visit; }
+  /* runs one step with one participant; returns false when the visit cannot go on */
+  function runStep(p, st) {
+    const part = S.parts[p.id]; if (!part || part.status !== 'consented') return false;
+    const v = visitOf(part), say = (t) => { v.log.push(clockLabel(v.clock) + '  ' + t); };
+    if (v.over || v.clock >= 540) { v.over = true; return false; }
+    if (v.n === 0) { part.last = S.week; part.contacts++; if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) { part.status = 'withdrawn'; sel.delete(p.id); S.records.push({ pid: p.id, week: S.week, t: 0, kind: 'withdrew', item: '', value: '' }); say(p.given + ' has decided to withdraw from the study.'); return false; } }
+    if (v.n >= 14 && Math.random() < 0.05 * (v.n - 13)) { v.over = true; say(p.given + ' is tired and has ended the visit.'); return false; }
+    v.n++;
+    const k = st.slice(0, st.indexOf(':')), id = st.slice(st.indexOf(':') + 1);
+    if (k === 'q' || k === 'qd' || k === 'qall') {
+      const qs = L.SURVEY.filter((q) => (k === 'qall' || (k === 'q' ? q.id === id : q.dom === id)) && !(q.id in part.answers));
+      if (!qs.length) { say((k === 'q' ? L.SURVEY_BY[id].label : 'Survey') + ': already answered.'); v.n--; return true; }
+      const extra = Math.max(0, qs.length - 15) * 0.004; let na = 0;
+      qs.forEach((q) => { let a = L.answer(p, W, q.id); if (a !== 'NA' && Math.random() < extra) a = 'NA'; part.answers[q.id] = a; if (a === 'NA') na++; });
+      say(qs.length === 1 ? qs[0].label + ': ' + part.answers[qs[0].id] : 'Survey: ' + qs.length + ' questions answered' + (na ? ', ' + na + ' recorded as NA' : '') + '. See the answers below.');
+      v.clock += Math.max(1, Math.round(qs.length * 0.5));
+    } else if (k === 'm') {
+      const m = L.MEASURE_BY[id], val = L.measure(p, id, S.week, part.prog, gauss, W, v, part.counts);
+      S.records.push({ pid: p.id, week: S.week, t: Math.round(v.clock), kind: 'measurement', item: id, value: val });
+      say(m.label + ': ' + val + ' ' + m.unit); v.clock += m.mins || 2;
+    } else if (k === 't') {
+      const t = L.TREAT_BY[id]; S.records.push({ pid: p.id, week: S.week, t: Math.round(v.clock), kind: 'treatment', item: id, value: '' });
+      say(t.label + ': done.'); v.clock += t.mins; v.ev.push({ id: id, t: v.clock });
+    } else if (k === 'd') {
+      const d = L.DOC_BY[id], val = L.document(p, W, id);
+      S.records.push({ pid: p.id, week: S.week, t: Math.round(v.clock), kind: 'document', item: id, value: val });
+      say(d.label + ': ' + (val === 'NA' ? 'not available or not shared.' : val + ' ' + d.unit)); v.clock += 2;
+    }
+    return true;
+  }
+  function runOne(st) { if (!stepOk(st)) return; const p = W.byId[curP]; const ok = runStep(p, st); const part = S.parts[p.id]; taskMsg = ok || part.status === 'withdrawn' ? '' : 'The visit has ended for this week. Advance the study clock in the research lab for another visit.'; if (ok) diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ' + stepLabel(st) + '.'); save(); renderHeader(); renderPerson(); }
+  function runProtocol() {
+    const p = W.byId[curP], part = S.parts[p.id]; let done = 0;
+    for (const st of S.proto.steps) { if (!runStep(p, st)) break; done++; }
+    if (part.status === 'consented' && done === S.proto.steps.length) part.doneWeek = S.week;
+    taskMsg = done === S.proto.steps.length ? 'Protocol complete: ' + done + ' steps.' : 'Protocol stopped after ' + done + ' of ' + S.proto.steps.length + ' steps.';
+    diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ran the protocol, ' + done + ' of ' + S.proto.steps.length + ' steps (' + S.proto.steps.map(stepLabel).join('; ') + ').' + (part.status === 'withdrawn' ? ' Withdrew.' : ''));
+    save(); renderHeader(); renderPerson();
+  }
   function tasksHtml(p, part, ok) {
     if (!p.adult) return '<p class="banner">Residents under 18 cannot be recruited. A parent can answer questions about a school-age child.</p>';
-    if (!part) return '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit ' + esc(p.given) + ' at home and explain your study.</span></div><p class="small muted">After consent you can administer a questionnaire, take measurements, enrol ' + esc(p.given) + ' in a programme and schedule follow-up visits.</p>';
+    if (!part) return '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit ' + esc(p.given) + ' at home and explain your study.</span></div><p class="small muted">After consent you can run surveys, request documents, take measurements, give drinks, food and other interventions, and enrol ' + esc(p.given) + ' in a programme.</p>';
     if (part.status === 'unavailable') return '<div class="line"><button class="primary" data-consent="' + p.id + '">Try again</button><span class="small muted">No response so far.</span></div>';
     if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + resultsHtml(p, part);
-    let qs = '', dom = '';
-    L.SURVEY.forEach((q) => { if (q.dom !== dom) { dom = q.dom; qs += '<span class="dom">' + esc(dom) + '</span>'; } qs += '<label><input type="checkbox" data-pq="' + q.id + '"' + (S.proto.q.indexOf(q.id) >= 0 ? ' checked' : '') + '> ' + esc(q.label) + (q.id in part.answers ? ' <span class="done small">answered</span>' : '') + '</label>'; });
-    const ms = L.MEASURES.map((m) => '<label><input type="checkbox" data-pm="' + m.id + '"' + (S.proto.m.indexOf(m.id) >= 0 ? ' checked' : '') + '> ' + esc(m.label) + ' <span class="muted small">' + esc(m.unit) + '</span></label>').join('');
-    const list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
-    return '<p class="small muted">Tick the tasks in your protocol. They stay ticked as you move between participants. Study week ' + S.week + ', ' + simDate() + '.' + (part.group ? ' Group ' + part.group + '.' : '') + (part.prog ? ' Enrolled in ' + esc(L.PROG_BY[part.prog.id].label) + ' since week ' + part.prog.start + '.' : '') + '</p>' +
-      '<div class="grid3"><div><h3>Questionnaire</h3><div class="checks">' + qs + '</div></div><div><h3>Measurements</h3><div class="checks">' + ms + '</div></div><div class="card" style="padding:12px"><h3>Programme</h3><select id="pProg" aria-label="Programme">' + L.PROGRAMMES.map((g) => '<option value="' + g.id + '"' + (part.prog && part.prog.id === g.id ? ' selected' : '') + '>' + esc(g.label) + '</option>').join('') + '</select><div class="line"><button id="pEnrol">Enrol ' + esc(p.given) + '</button></div></div></div>' +
-      '<div class="line" style="margin-top:10px"><button class="primary" id="runTasks">Run ticked tasks with ' + esc(p.given) + '</button><span class="small" aria-live="polite">' + esc(taskMsg) + '</span></div>' +
-      '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i + 1) + ' of ' + list.length + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with tasks still to do</button><span class="small muted">' + left + ' still to do this week</span><a href="#lab" class="small">Overview</a></div>' + resultsHtml(p, part);
+    const v = visitOf(part), list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    const task = (st, label, extra) => '<span class="task"><button class="link" data-run="' + esc(st) + '">' + esc(label) + '</button>' + (extra || '') + '<button class="plus" data-add="' + esc(st) + '" aria-label="Add ' + esc(label) + ' to protocol" title="Add to protocol">+</button></span>';
+    const cat = (name, inner) => '<details class="cat" data-cat="' + esc(name) + '"' + (openCats.has(name) ? ' open' : '') + '><summary>' + esc(name) + '</summary><div class="tasks">' + inner + '</div></details>';
+    let bank = cat('Survey', task('qall:', 'Complete survey', ' <span class="muted small">' + L.SURVEY.length + ' questions</span>') + DOMS.map((d) => task('qd:' + d, d)).join('') + '<details class="cat sub" data-cat="Single questions"' + (openCats.has('Single questions') ? ' open' : '') + '><summary>Single questions</summary><div class="tasks">' + L.SURVEY.map((q) => task('q:' + q.id, q.label, q.id in part.answers ? ' <span class="done small">answered</span>' : '')).join('') + '</div></details>');
+    bank += cat('Documents', L.DOCS.map((d) => task('d:' + d.id, d.label)).join(''));
+    CATS.forEach((c) => { bank += cat(c, L.MEASURES.filter((m) => m.cat === c).map((m) => task('m:' + m.id, m.label, ' <span class="muted small">' + esc(m.unit) + '</span>')).join('') + L.TREATS.filter((t) => t.cat === c).map((t) => task('t:' + t.id, t.label)).join('')); });
+    const feed = v.log.length ? v.log.slice().reverse().map((l) => '<div>' + esc(l) + '</div>').join('') : '<div class="muted">Nothing done yet in this visit. Select a task to run it now, or press + to add it to your protocol.</div>';
+    const steps = S.proto.steps.length ? '<ol class="steps">' + S.proto.steps.map((st, k) => '<li>' + esc(stepLabel(st)) + ' <button class="plus" data-rm="' + k + '" aria-label="Remove step ' + (k + 1) + '">×</button></li>').join('') + '</ol>' : '<p class="small muted">No steps yet. Press + beside a task to add it. Steps run in this order, so a typical trial is: measure, intervention, sit quietly, measure again.</p>';
+    return '<div class="visit"><div class="col"><div><h3>This visit · week ' + S.week + ' · ' + simDate() + ' · ' + clockLabel(v.clock) + (part.group ? ' · group ' + part.group : '') + '</h3><div class="feed" aria-live="polite">' + feed + '</div>' + (taskMsg ? '<p class="small" style="margin-top:6px">' + esc(taskMsg) + '</p>' : '') + '</div>' +
+      '<div><h3>Protocol</h3>' + steps + '<div class="line"><button class="primary" id="protoRun"' + (S.proto.steps.length ? '' : ' disabled') + '>Run protocol with ' + esc(p.given) + '</button><button id="protoClear"' + (S.proto.steps.length ? '' : ' disabled') + '>Clear protocol</button>' + (S.proto.steps.length ? (part.doneWeek === S.week ? '<span class="chip yes">Done this week</span>' : '<span class="chip wait">To do</span>') : '') + '</div></div>' +
+      '<div><h3>Programme, lasting weeks</h3><div class="line"><select id="pProg" aria-label="Programme">' + L.PROGRAMMES.map((g) => '<option value="' + g.id + '"' + (part.prog && part.prog.id === g.id ? ' selected' : '') + '>' + esc(g.label) + '</option>').join('') + '</select><button id="pEnrol">Enrol ' + esc(p.given) + '</button>' + (part.prog ? '<span class="small muted">Since week ' + part.prog.start + '</span>' : '') + '</div></div>' +
+      '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i + 1) + ' of ' + list.length + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with protocol to do</button><span class="small muted">' + left + ' to do this week</span><a href="#lab" class="small">Overview</a></div>' +
+      resultsHtml(p, part) + '</div><div class="bank"><h3>Tasks</h3>' + bank + '</div></div>';
   }
+  function recLabel(r) { return r.kind === 'measurement' ? L.MEASURE_BY[r.item].label : r.kind === 'programme' ? 'Enrolled in ' + L.PROG_BY[r.item].label : r.kind === 'treatment' ? L.TREAT_BY[r.item].label : r.kind === 'document' ? L.DOC_BY[r.item].label : 'Withdrew from the study'; }
+  const recUnit = (r) => (r.kind === 'measurement' ? L.MEASURE_BY[r.item].unit : r.kind === 'document' ? L.DOC_BY[r.item].unit : '');
   function resultsHtml(p, part) {
     const ans = L.SURVEY.filter((q) => q.id in part.answers), recs = S.records.filter((r) => r.pid === p.id);
     let s = '';
-    if (ans.length) s += '<h3 style="margin-top:12px">Answers</h3><div class="tablebox"><table><tr><th>Item</th><th>Answer</th></tr>' + ans.map((q) => '<tr><td>' + esc(q.label) + '</td><td>' + esc(part.answers[q.id]) + '</td></tr>').join('') + '</table></div>';
-    if (recs.length) s += '<h3 style="margin-top:12px">Visits</h3><div class="tablebox"><table><tr><th class="num">Week</th><th>Event</th><th class="num">Value</th><th>Unit</th></tr>' + recs.map((r) => '<tr><td class="num">' + r.week + '</td><td>' + esc(r.kind === 'measurement' ? L.MEASURE_BY[r.item].label : r.kind === 'programme' ? 'Enrolled in ' + L.PROG_BY[r.item].label : 'Withdrew from the study') + '</td><td class="num">' + (r.kind === 'measurement' ? r.value : '') + '</td><td>' + (r.kind === 'measurement' ? esc(L.MEASURE_BY[r.item].unit) : '') + '</td></tr>').join('') + '</table></div>';
+    if (recs.length) s += '<div><h3>All visits</h3><div class="tablebox"><table><tr><th class="num">Week</th><th>Time</th><th>Event</th><th class="num">Value</th><th>Unit</th></tr>' + recs.map((r) => '<tr><td class="num">' + r.week + '</td><td class="mono">' + (r.t === undefined || r.kind === 'programme' ? '' : clockLabel(r.t)) + '</td><td>' + esc(recLabel(r)) + '</td><td class="num">' + esc(r.value) + '</td><td>' + esc(recUnit(r)) + '</td></tr>').join('') + '</table></div></div>';
+    if (ans.length) s += '<div><h3>Survey answers</h3><div class="tablebox"><table><tr><th>Question</th><th>Answer</th></tr>' + ans.map((q) => '<tr><td>' + esc(q.label) + '</td><td>' + esc(part.answers[q.id]) + '</td></tr>').join('') + '</table></div></div>';
     return s;
-  }
-  function contact(id) {
-    const part = S.parts[id], p = W.byId[id];
-    part.contacts++; part.last = S.week;
-    if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) {
-      part.status = 'withdrawn'; sel.delete(id);
-      S.records.push({ pid: id, week: S.week, kind: 'withdrew', item: '', value: '' });
-      return true;
-    }
-    return false;
-  }
-  function runTasks() {
-    const p = W.byId[curP], part = S.parts[p.id], qs = S.proto.q.filter((q) => !(q in part.answers)), ms = S.proto.m.slice();
-    if (!S.proto.q.length && !ms.length) { taskMsg = 'Tick at least one questionnaire item or measurement.'; renderPerson(); return; }
-    if (!qs.length && !ms.length) { taskMsg = 'These questionnaire items are already answered.'; renderPerson(); return; }
-    const extra = Math.max(0, qs.length - 15) * 0.004; let skipped = 0;
-    qs.forEach((q) => { let v = L.answer(p, W, q); if (v !== 'NA' && Math.random() < extra) v = 'NA'; part.answers[q] = v; if (v === 'NA') skipped++; });
-    ms.forEach((m) => { S.records.push({ pid: p.id, week: S.week, kind: 'measurement', item: m, value: L.measure(p, m, S.week, part.prog, gauss) }); });
-    const gone = contact(p.id);
-    const what = (qs.length ? qs.length + ' questionnaire item' + (qs.length > 1 ? 's' : '') + (skipped ? ' (' + skipped + ' NA)' : '') : '') + (qs.length && ms.length ? ' and ' : '') + (ms.length ? ms.length + ' measurement' + (ms.length > 1 ? 's' : '') : '');
-    taskMsg = 'Done: ' + what + '.' + (gone ? ' ' + p.given + ' then withdrew from the study.' : '');
-    diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ' + what + '.' + (qs.length ? ' Items: ' + qs.join(', ') + '.' : '') + (ms.length ? ' Measurements: ' + ms.join(', ') + '.' : '') + (gone ? ' Withdrew afterwards.' : ''));
-    save(); renderHeader(); renderPerson();
   }
   function stepPerson(dir) {
     const list = consented(), i = list.indexOf(curP);
@@ -327,7 +366,7 @@
     $('#labTitle').textContent = e ? e.title : 'No study registered yet';
     $('#labSub').innerHTML = e ? esc(e.design) + ' · ' + (nC >= target ? 'Recruitment target reached' : 'Recruiting') + ' · Study week ' + S.week + ' · ' + simDate() : 'Submit an ethics application to set up your study. <a href="#ethics">Go to the ethics committee</a>';
     const invited = S.order.length, left = consented().filter(todo).length;
-    $('#tiles').innerHTML = [['Target sample', target || '–'], ['Consented', nC], ['Declined', count('declined')], ['Awaiting response', count('unavailable')], ['Withdrew', count('withdrawn')], ['Response rate', invited ? Math.round((100 * (nC + count('withdrawn'))) / invited) + '%' : '–'], ['Tasks to do this week', S.proto.q.length + S.proto.m.length ? left : '–']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
+    $('#tiles').innerHTML = [['Target sample', target || '–'], ['Consented', nC], ['Declined', count('declined')], ['Awaiting response', count('unavailable')], ['Withdrew', count('withdrawn')], ['Response rate', invited ? Math.round((100 * (nC + count('withdrawn'))) / invited) + '%' : '–'], ['Protocol to do this week', S.proto.steps.length ? left : '–']].map((t) => '<div class="tile"><b>' + t[1] + '</b>' + t[0] + '</div>').join('');
     const pct = target ? Math.min(100, Math.round((100 * nC) / target)) : 0;
     $('#progBar').style.width = pct + '%'; $('#progPct').textContent = target ? pct + '%' : '–';
     const byD = W.districts.map((d) => [d.name, S.order.filter((id) => S.parts[id].status === 'consented' && W.byId[id].district === d.id).length]);
@@ -336,10 +375,10 @@
     const ids = shown();
     for (const id of Array.from(sel)) if (S.parts[id].status !== 'consented') sel.delete(id);
     $('#selCount').textContent = sel.size + ' ticked · ' + ids.length + ' shown';
-    $('#partTable').innerHTML = '<tr><th></th><th>Resident ID</th><th>Name</th><th class="num">Age</th><th>Sex</th><th>District</th><th>Recruited via</th><th>Status</th><th>Group</th><th>Programme</th><th class="num">Items answered</th><th class="num">Measurements</th><th class="num">Last visit</th><th>This week</th></tr>' +
+    $('#partTable').innerHTML = '<tr><th></th><th>Resident ID</th><th>Name</th><th class="num">Age</th><th>Sex</th><th>District</th><th>Recruited via</th><th>Status</th><th>Group</th><th>Programme</th><th class="num">Answers</th><th class="num">Records</th><th class="num">Last visit</th><th>This week</th></tr>' +
       (ids.length ? ids.map((id) => {
         const p = W.byId[id], part = S.parts[id], ok = part.status === 'consented';
-        return '<tr class="' + (sel.has(id) ? 'sel' : '') + '"><td><input type="checkbox" data-tick="' + id + '" aria-label="Tick ' + esc(p.name) + '"' + (sel.has(id) ? ' checked' : '') + (ok ? '' : ' disabled') + '></td><td class="mono">' + id + '</td><td><button class="link" data-prof="' + id + '" data-tab="tasks">' + esc(p.name) + '</button></td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(viaLabel(part.via)) + '</td><td>' + chip(p) + '</td><td>' + (part.group ? '<span class="chip grp">' + part.group + '</span>' : '') + '</td><td>' + (part.prog ? esc(L.PROG_BY[part.prog.id].label) + ' <span class="muted">from week ' + part.prog.start + '</span>' : '') + '</td><td class="num">' + Object.keys(part.answers).length + '</td><td class="num">' + S.records.filter((r) => r.pid === id && r.kind === 'measurement').length + '</td><td class="num">' + (part.last === null || part.last === undefined ? '' : 'wk ' + part.last) + '</td><td>' + (!ok || !(S.proto.q.length + S.proto.m.length) ? '' : todo(id) ? '<span class="chip wait">To do</span>' : '<span class="chip yes">Done</span>') + '</td></tr>';
+        return '<tr class="' + (sel.has(id) ? 'sel' : '') + '"><td><input type="checkbox" data-tick="' + id + '" aria-label="Tick ' + esc(p.name) + '"' + (sel.has(id) ? ' checked' : '') + (ok ? '' : ' disabled') + '></td><td class="mono">' + id + '</td><td><button class="link" data-prof="' + id + '" data-tab="tasks">' + esc(p.name) + '</button></td><td class="num">' + p.age + '</td><td>' + p.sex + '</td><td>' + esc(dOf(p.district).name) + '</td><td>' + esc(viaLabel(part.via)) + '</td><td>' + chip(p) + '</td><td>' + (part.group ? '<span class="chip grp">' + part.group + '</span>' : '') + '</td><td>' + (part.prog ? esc(L.PROG_BY[part.prog.id].label) + ' <span class="muted">from week ' + part.prog.start + '</span>' : '') + '</td><td class="num">' + Object.keys(part.answers).length + '</td><td class="num">' + S.records.filter((r) => r.pid === id && r.kind !== 'programme').length + '</td><td class="num">' + (part.last === null || part.last === undefined ? '' : 'wk ' + part.last) + '</td><td>' + (!ok || !S.proto.steps.length ? '' : todo(id) ? '<span class="chip wait">To do</span>' : '<span class="chip yes">Done</span>') + '</td></tr>';
       }).join('') : '<tr><td colspan="14" class="muted">Nobody to show yet. Recruit residents from Explore Singapore or the Population registry.</td></tr>');
   }
   function active() { const a = Array.from(sel).filter((id) => S.parts[id].status === 'consented'); if (!a.length) log('Tick at least one consented participant first.'); return a; }
@@ -368,7 +407,7 @@
     diary('Recruitment', msg); log(msg); after();
   }
   function fillShow() {
-    $('#showSel').innerHTML = '<option value="consented">Consented</option><option value="todo">Tasks still to do this week</option><option value="all">Everyone invited</option><option value="g:A">Group A</option><option value="g:B">Group B</option><option value="g:C">Group C</option><option value="g:D">Group D</option><option value="unavailable">Awaiting response</option><option value="declined">Declined</option><option value="withdrawn">Withdrew</option>';
+    $('#showSel').innerHTML = '<option value="consented">Consented</option><option value="todo">Protocol still to do this week</option><option value="all">Everyone invited</option><option value="g:A">Group A</option><option value="g:B">Group B</option><option value="g:C">Group C</option><option value="g:D">Group D</option><option value="unavailable">Awaiting response</option><option value="declined">Declined</option><option value="withdrawn">Withdrew</option>';
   }
 
   /* ---------- ethics ---------- */
@@ -402,13 +441,13 @@
     return [head].concat(rows);
   }
   function measRows() {
-    return [['record', 'id', 'week', 'kind', 'item', 'value', 'unit', 'group', 'programme', 'weeks_on_programme']].concat(S.records.map((r, i) => { const part = S.parts[r.pid]; return [i + 1, r.pid, r.week, r.kind, r.item, r.value, r.kind === 'measurement' ? L.MEASURE_BY[r.item].unit : '', part.group, part.prog && r.week >= part.prog.start ? part.prog.id : '', part.prog && r.week >= part.prog.start ? r.week - part.prog.start : '']; }));
+    return [['record', 'id', 'week', 'time', 'minutes_into_visit', 'kind', 'item', 'value', 'unit', 'group', 'programme', 'weeks_on_programme']].concat(S.records.map((r, i) => { const part = S.parts[r.pid], on = part.prog && r.week >= part.prog.start; return [i + 1, r.pid, r.week, r.t === undefined ? '' : clockLabel(r.t), r.t === undefined ? '' : r.t, r.kind, r.item, r.value, recUnit(r), part.group, on ? part.prog.id : '', on ? r.week - part.prog.start : '']; }));
   }
   const diaryRows = () => [['timestamp', 'study_week', 'type', 'entry']].concat(S.diary.map((d) => [d.ts, d.week, d.type, d.text]));
   function codeRows() {
-    return [['variable', 'file', 'domain', 'label', 'question_or_unit']].concat(REG.map((x) => [x[0], 'participants', 'Registry and study', x[1], ''])).concat(L.SURVEY.map((q) => [q.id, 'participants', q.dom, q.label, q.q])).concat(L.MEASURES.map((m) => [m.id, 'measurements (item)', m.dom, m.label, m.unit])).concat(L.PROGRAMMES.map((g) => [g.id, 'programme code', 'Programmes', g.label, '']));
+    return [['variable', 'file', 'domain', 'label', 'question_or_unit']].concat(REG.map((x) => [x[0], 'participants', 'Registry and study', x[1], ''])).concat(L.SURVEY.map((q) => [q.id, 'participants', q.dom, q.label, q.q])).concat(L.MEASURES.map((m) => [m.id, 'measurements (item)', m.dom, m.label, m.unit])).concat(L.DOCS.map((d) => [d.id, 'measurements (item)', 'Documents', d.label, d.unit])).concat(L.TREATS.map((t) => [t.id, 'measurements (item)', t.cat, t.label, t.mins + ' minutes'])).concat(L.PROGRAMMES.map((g) => [g.id, 'programme code', 'Programmes', g.label, '']));
   }
-  const FILES = [['participants', 'Participants', 'One row per invited resident: registry details, status, group, programme and every questionnaire answer.', partRows], ['measurements', 'Measurements', 'One row per event: each measurement, programme enrolment and withdrawal, stamped with the study week.', measRows], ['journal', 'Research journal', 'Your automatic log and notes.', diaryRows], ['codebook', 'Codebook', 'Every variable, its label and its question or unit.', codeRows]];
+  const FILES = [['participants', 'Participants', 'One row per invited resident: registry details, status, group, programme and every questionnaire answer.', partRows], ['measurements', 'Measurements', 'One row per event in order: each measurement, document, treatment, programme enrolment and withdrawal, with the study week and the time within the visit.', measRows], ['journal', 'Research journal', 'Your automatic log and notes.', diaryRows], ['codebook', 'Codebook', 'Every variable, its label and its question or unit.', codeRows]];
   function table(el, rows, max) { el.innerHTML = rows.slice(0, max + 1).map((r, i) => '<tr>' + r.map((c) => (i ? '<td>' : '<th>') + esc(c === null || c === undefined ? '' : c) + (i ? '</td>' : '</th>')).join('') + '</tr>').join(''); }
   function renderData() {
     $('#fileTable').innerHTML = '<tr><th>File</th><th>Contents</th><th class="num">Rows</th><th></th></tr>' + FILES.map((f) => '<tr><td><b>' + f[1] + '</b></td><td class="wrapc">' + f[2] + '</td><td class="num">' + (f[3]().length - 1) + '</td><td><button class="primary" data-dl="' + f[0] + '">Download CSV</button> <button data-copy="' + f[0] + '">Copy CSV</button></td></tr>').join('');
@@ -452,18 +491,24 @@
     const world = L.generate(code), str = (v, n) => String(v === null || v === undefined ? '' : v).slice(0, n), int = (v) => Math.max(0, Math.min(5200, Math.round(+v) || 0));
     const out = blank(world.code); out.week = int(src.week);
     if (src.ethics && typeof src.ethics === 'object') { out.ethics = { at: str(src.ethics.at, 40) }; EF.forEach((k) => { out.ethics[k] = str(src.ethics[k], 4000); }); if (isNaN(Date.parse(out.ethics.at))) out.ethics.at = new Date().toISOString(); }
-    if (src.proto && typeof src.proto === 'object') { out.proto.q = L.SURVEY.map((q) => q.id).filter((id) => Array.isArray(src.proto.q) && src.proto.q.indexOf(id) >= 0); out.proto.m = L.MEASURES.map((m) => m.id).filter((id) => Array.isArray(src.proto.m) && src.proto.m.indexOf(id) >= 0); }
+    if (src.proto && typeof src.proto === 'object') { const old = (Array.isArray(src.proto.q) ? src.proto.q : []).map((x) => 'q:' + x).concat((Array.isArray(src.proto.m) ? src.proto.m : []).map((x) => 'm:' + x)); out.proto.steps = (Array.isArray(src.proto.steps) ? src.proto.steps : old).filter(stepOk).slice(0, 60); }
     (Array.isArray(src.order) ? src.order : []).forEach((id) => {
       const p = own(world.byId, id) ? world.byId[id] : null, a = src.parts && own(src.parts, id) ? src.parts[id] : null;
       if (!p || !p.adult || !a || out.parts[id] || !own(STATUS, a.status)) return;
-      const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)), last: a.last === null || a.last === undefined ? null : int(a.last) };
+      const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)), last: a.last === null || a.last === undefined ? null : int(a.last), counts: {} };
+      if (a.doneWeek !== null && a.doneWeek !== undefined) part.doneWeek = int(a.doneWeek);
+      if (a.counts && typeof a.counts === 'object') L.MEASURES.forEach((m) => { if (own(a.counts, m.id)) part.counts[m.id] = Math.min(999, int(a.counts[m.id])); });
+      if (a.visit && typeof a.visit === 'object') part.visit = { week: int(a.visit.week), clock: Math.min(2000, int(a.visit.clock)), n: Math.min(999, int(a.visit.n)), over: a.visit.over === true, log: (Array.isArray(a.visit.log) ? a.visit.log : []).slice(-80).map((l) => str(l, 300)), ev: (Array.isArray(a.visit.ev) ? a.visit.ev : []).slice(-80).filter((e) => e && own(L.TREAT_BY, e.id)).map((e) => ({ id: e.id, t: Math.min(2000, int(e.t)) })) };
       if (a.prog && own(L.PROG_BY, a.prog.id)) part.prog = { id: a.prog.id, start: int(a.prog.start) };
       if (a.answers && typeof a.answers === 'object') L.SURVEY.forEach((q) => { if (own(a.answers, q.id)) { const v = a.answers[q.id]; part.answers[q.id] = typeof v === 'number' && isFinite(v) ? v : str(v, 80); } });
       out.parts[id] = part; out.order.push(id);
     });
     (Array.isArray(src.records) ? src.records : []).slice(0, 200000).forEach((r) => {
       if (!r || !own(out.parts, r.pid)) return;
-      if (r.kind === 'measurement' && own(L.MEASURE_BY, r.item) && typeof r.value === 'number' && isFinite(r.value)) out.records.push({ pid: r.pid, week: int(r.week), kind: 'measurement', item: r.item, value: r.value });
+      const t = r.t === undefined || r.t === null ? undefined : Math.min(2000, int(r.t));
+      if (r.kind === 'measurement' && own(L.MEASURE_BY, r.item) && typeof r.value === 'number' && isFinite(r.value)) out.records.push({ pid: r.pid, week: int(r.week), t: t, kind: 'measurement', item: r.item, value: r.value });
+      else if (r.kind === 'treatment' && own(L.TREAT_BY, r.item)) out.records.push({ pid: r.pid, week: int(r.week), t: t, kind: 'treatment', item: r.item, value: '' });
+      else if (r.kind === 'document' && own(L.DOC_BY, r.item)) out.records.push({ pid: r.pid, week: int(r.week), t: t, kind: 'document', item: r.item, value: typeof r.value === 'number' && isFinite(r.value) ? r.value : 'NA' });
       else if (r.kind === 'programme' && own(L.PROG_BY, r.item)) out.records.push({ pid: r.pid, week: int(r.week), kind: 'programme', item: r.item, value: '' });
       else if (r.kind === 'withdrew') out.records.push({ pid: r.pid, week: int(r.week), kind: 'withdrew', item: '', value: '' });
     });
@@ -502,7 +547,7 @@
     $('#cbReg').innerHTML = '<tr><th>Variable</th><th>Meaning</th></tr>' + REG.slice(0, 11).map((x) => '<tr><td class="mono">' + x[0] + '</td><td>' + esc(x[1]) + '</td></tr>').join('');
     $('#cbSurvey').innerHTML = '<tr><th>Variable</th><th>Domain</th><th>Question</th></tr>' + L.SURVEY.map((q) => '<tr><td class="mono">' + q.id + '</td><td>' + esc(q.dom) + '</td><td class="wrapc">' + esc(q.q) + '</td></tr>').join('');
     $('#cbMeas').innerHTML = '<tr><th>Variable</th><th>Measurement</th><th>Unit</th></tr>' + L.MEASURES.map((m) => '<tr><td class="mono">' + m.id + '</td><td>' + esc(m.label) + '</td><td>' + esc(m.unit) + '</td></tr>').join('');
-    $('#cbProg').innerHTML = '<tr><th>Code</th><th>Programme</th></tr>' + L.PROGRAMMES.map((g) => '<tr><td class="mono">' + g.id + '</td><td>' + esc(g.label) + '</td></tr>').join('');
+    $('#cbProg').innerHTML = '<tr><th>Code</th><th>Name</th><th>Type</th></tr>' + L.PROGRAMMES.map((g) => '<tr><td class="mono">' + g.id + '</td><td>' + esc(g.label) + '</td><td>Programme, weeks</td></tr>').join('') + L.TREATS.map((t) => '<tr><td class="mono">' + t.id + '</td><td>' + esc(t.label) + '</td><td>' + esc(t.cat) + '</td></tr>').join('') + L.DOCS.map((d) => '<tr><td class="mono">' + d.id + '</td><td>' + esc(d.label) + '</td><td>Document, ' + esc(d.unit) + '</td></tr>').join('');
   }
   function fillStatic() {
     $('#progSel').innerHTML = L.PROGRAMMES.map((g) => '<option value="' + g.id + '">' + esc(g.label) + '</option>').join('');
@@ -523,7 +568,7 @@
   function pickDistrict(id) { curD = id; closeDlg(); if (location.hash === '#district') route(); else location.hash = 'district'; window.scrollTo(0, 0); }
 
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-prof],[data-b],[data-v],[data-d],[data-venue],[data-consent],[data-dl],[data-copy],button'); if (!t) return;
+    const t = e.target.closest('[data-run],[data-add],[data-rm],[data-prof],[data-b],[data-v],[data-d],[data-venue],[data-consent],[data-dl],[data-copy],button'); if (!t) return;
     if (t.dataset.prof) return goPerson(t.dataset.prof, t.dataset.tab);
     if (t.dataset.b) { if (t.dataset.via) { curD = t.dataset.via; renderDistrict(); } return openBuilding(t.dataset.b); }
     if (t.dataset.v) return openVenue(t.dataset.v);
@@ -531,6 +576,9 @@
     if (t.dataset.venue) return approach(t.dataset.venue);
     if (t.dataset.dl) return downloadCsv(t.dataset.dl);
     if (t.dataset.copy) return copyCsv(t.dataset.copy, t);
+    if (t.dataset.run) return runOne(t.dataset.run);
+    if (t.dataset.add) { if (stepOk(t.dataset.add) && S.proto.steps.length < 60) { S.proto.steps.push(t.dataset.add); save(); renderPerson(); } return; }
+    if (t.dataset.rm) { S.proto.steps.splice(+t.dataset.rm, 1); save(); renderPerson(); return; }
     if (t.dataset.consent) {
       if (!needEthics(null)) return;
       const p = W.byId[t.dataset.consent], st = invite(p, 'door');
@@ -541,7 +589,8 @@
       case 'dlgClose': closeDlg(); break;
       case 'tabAbout': curTab = 'about'; renderPerson(); break;
       case 'tabTasks': curTab = 'tasks'; renderPerson(); break;
-      case 'runTasks': runTasks(); break;
+      case 'protoRun': runProtocol(); break;
+      case 'protoClear': S.proto.steps = []; save(); renderPerson(); break;
       case 'prevP': stepPerson(-1); break;
       case 'nextP': stepPerson(1); break;
       case 'nextTodo': stepPerson('todo'); break;
@@ -571,12 +620,12 @@
   document.addEventListener('change', (e) => {
     const t = e.target, ds = t.dataset || {};
     if (ds.tick) { if (t.checked) sel.add(ds.tick); else sel.delete(ds.tick); renderLab(); }
-    else if (ds.pq || ds.pm) { const arr = ds.pq ? S.proto.q : S.proto.m, id = ds.pq || ds.pm, i = arr.indexOf(id); if (t.checked && i < 0) arr.push(id); if (!t.checked && i >= 0) arr.splice(i, 1); save(); }
     else if (t.id === 'showSel') renderLab();
     else if (t.id === 'regD') { regPage = 0; renderRegistry(); }
     else if (t.id === 'studyFile') readStudy(t.files && t.files[0]);
   });
   document.addEventListener('input', (e) => { if (e.target.id === 'regQ') { regPage = 0; renderRegistry(); } });
+  document.addEventListener('toggle', (e) => { const c = e.target && e.target.dataset ? e.target.dataset.cat : null; if (c) { if (e.target.open) openCats.add(c); else openCats.delete(c); } }, true);
   $('#ethForm').addEventListener('submit', submitEthics);
   $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeDlg(); });
   window.addEventListener('hashchange', route);
