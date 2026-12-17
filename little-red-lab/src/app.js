@@ -11,8 +11,8 @@
   let WHO = '';
   function cyrb53(str) { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
   /* returns the code in its standard form, or '' when it is not on the list */
-  function checkCode(input) { const c = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 10 || c.length > 24 || ACC.hashes.indexOf(cyrb53(ACC.salt + '|' + c)) < 0) return ''; const b = c.slice(-8); let pre = c.slice(0, -8); if (/^\d{6}./.test(pre)) pre = pre.slice(0, 6) + '-' + pre.slice(6); return pre + '-' + b.slice(0, 4) + '-' + b.slice(4); }
-  const isStaff = () => /(^|-)STAFF-/.test(WHO);
+  function checkCode(input) { const c = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length >= 4 && c.length <= 24 && (ACC.custom || []).indexOf(cyrb53(ACC.salt + '|' + c)) >= 0) return c; if (c.length < 10 || c.length > 24 || ACC.hashes.indexOf(cyrb53(ACC.salt + '|' + c)) < 0) return ''; const b = c.slice(-8); let pre = c.slice(0, -8); if (/^\d{6}./.test(pre)) pre = pre.slice(0, 6) + '-' + pre.slice(6); return pre + '-' + b.slice(0, 4) + '-' + b.slice(4); }
+  const isStaff = () => /(^|-)STAFF-/.test(WHO) || (!!WHO && (ACC.staff || []).indexOf(cyrb53(ACC.salt + '|' + WHO)) >= 0);
   const OWN = () => (S && S.owner) || WHO;
   const seal = (owner, study) => cyrb53('lrl-seal|' + ACC.salt + '|' + owner + '|' + JSON.stringify(study));
   const KEY = (c) => 'little-red-lab-v2:' + c + (WHO ? ':' + WHO : '');

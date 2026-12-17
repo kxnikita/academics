@@ -16,4 +16,5 @@ Students enter a personal access code before they can use the site. The code is 
 - `src/access.js` holds salted hashes of the valid codes. It contains no codes and no student details.
 - To issue new codes, run `node tools/make-access-codes.js --batch=202701 L01=80 L02=80 STAFF=5 > codes.csv`, then `node build.js`. Keep `codes.csv` private and out of this repository.
 - Codes in the `STAFF` group can open any student's study file to view it.
+- To add one hand-picked code without changing the others, run `node tools/add-access-code.js MYCODE` (add `--staff` for a staff code), then `node build.js`.
 - An empty hash list in `src/access.js` switches the access screen off.
