@@ -171,7 +171,11 @@
     /* 4. names, oldest first so that surnames and patronyms follow the father */
     all.slice().sort((a, b) => b.age - a.age).forEach((m) => {
       const pl = m._pool, f = m.dad; m.given = r.pick(pl[m.sex]);
-      if (f && f.given === m.given) m.given = r.pick(pl[m.sex]);
+      if (f && (f._g1 !== undefined ? f._g1 : f.given) === m.given) m.given = r.pick(pl[m.sex]);
+      m._g1 = m.given;
+      const used = m._hh.used || (m._hh.used = {}), opts = pl[m.sex];
+      for (let k = 0, i = opts.indexOf(m.given); k < opts.length && (used[m.given] || (f && f.given === m.given)); k++) m.given = opts[(i + k + 1) % opts.length];
+      used[m.given] = true;
       if (pl.eth === 'Malay') { m.sur = ''; m.name = m.given + (m.sex === 'M' ? ' bin ' : ' binti ') + (f ? f.given : r.pick(pl.M)); }
       else { m.sur = f && f.sur ? f.sur : r.pick(pl.sur); m.name = pl.eth === 'Chinese' ? m.sur + ' ' + m.given : m.given + ' ' + m.sur; }
     });
@@ -207,8 +211,8 @@
         m.fl.push(c.id); c.fl.push(m.id);
       }
     });
-    households.forEach((hh) => { delete hh.mem; delete hh.pool; });
-    all.forEach((m) => { delete m._pool; delete m._hh; delete m._h; delete m._want; const fix = (g) => (g ? (g.ghost ? g : { id: g.id }) : null); m.dad = fix(m.dad); m.mum = fix(m.mum); residents.push(m); });
+    households.forEach((hh) => { delete hh.mem; delete hh.pool; delete hh.used; });
+    all.forEach((m) => { delete m._pool; delete m._hh; delete m._h; delete m._want; delete m._g1; const fix = (g) => (g ? (g.ghost ? g : { id: g.id }) : null); m.dad = fix(m.dad); m.mum = fix(m.mum); residents.push(m); });
 
     function finishAdult(p, d, hh, ctx, CODE) {
       const q = makeRng(CODE + '|' + p.id), n = () => q.norm(), h = p._h, age = p.age;
@@ -236,6 +240,7 @@
       p.hours = emp === 'ft' ? clamp(Math.round(44 + 2.5 * zInc + 6 * n()), 30, 78) : emp === 'pt' ? clamp(Math.round(22 + 6 * n()), 6, 34) : emp === 'self' ? clamp(Math.round(42 + 12 * n()), 8, 85) : 0;
       const hx = working ? p.hours - 40 : -6;
       p.marital = ctx.partnered && (p.role === 'head' || p.role === 'partner') ? 'Married' : (function () { const u = q(); if (age < 30) return u < 0.92 ? 'Single' : 'Divorced or separated'; const w = clamp((age - 55) / 60, 0, 0.6); return u < w ? 'Widowed' : u < w + 0.25 ? 'Divorced or separated' : 'Single'; })();
+      if (p.spouse) p.marital = 'Married'; else if (p.role === 'grand') p.marital = 'Widowed'; else if (p.marital === 'Married') p.marital = 'Single';
       /* transport */
       const travels = working || emp === 'student';
       const car = q() < logistic(-1.7 + 1.1 * h) && emp !== 'student';
@@ -348,7 +353,7 @@
       if (p.edu >= 4) { if (ns && p.age >= 18) add(by + 18, 'Enlisted for National Service'); add(by + 19 + ns, 'Started university'); end = 23 + ns; add(by + end, 'Graduated with a degree'); }
       if (p.edu === 5) { const g = end + q.int(1, 6); add(by + g, 'Completed a postgraduate degree'); }
       if (p.emp !== 'student' && p.age > end) {
-        const ws = by + end, pool = JOBS[p.edu].concat(JOBS[Math.max(0, p.edu - 1)]);
+        const ws = by + Math.max(end, 15), pool = JOBS[p.edu].concat(JOBS[Math.max(0, p.edu - 1)]);
         const retY = p.emp === 'retired' ? by + Math.min(p.age, q.int(58, 67)) : null;
         const stop = retY || Y, n = Math.min(q.int(0, 3), Math.max(0, stop - ws - 1));
         const ys = []; for (let i = 0; i < n; i++) ys.push(q.int(ws + 1, stop - 1)); ys.sort((a, b) => a - b);
@@ -361,7 +366,7 @@
         if (p.emp === 'unemp') add(Y - q.int(0, 2), 'Lost a job and started looking for work');
         if (p.emp === 'pt' && p.age < 62) add(q.int(Math.max(ws, Y - 8), Y), 'Moved to part-time hours');
       }
-      const st = by + q.int(16, 24);
+      const st = Math.min(by + q.int(16, 24), Y);
       if (p.smokerReported) { add(st, 'Started smoking'); if (q() < 0.5 && Y - st > 6) { const qy = q.int(st + 2, Y - 3); add(qy, 'Quit smoking'); add(qy + q.int(0, 2), 'Started smoking again'); } }
       else if (q() < 0.2 && p.age > 26) { add(st, 'Started smoking'); add(q.int(st + 1, Y), 'Quit smoking'); }
       const dx = (flag, label) => { if (flag) add(Y - q.int(1, Math.max(1, Math.min(15, p.age - 30))), 'Diagnosed with ' + label); };

@@ -532,7 +532,11 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     /* 4. names, oldest first so that surnames and patronyms follow the father */
     all.slice().sort((a, b) => b.age - a.age).forEach((m) => {
       const pl = m._pool, f = m.dad; m.given = r.pick(pl[m.sex]);
-      if (f && f.given === m.given) m.given = r.pick(pl[m.sex]);
+      if (f && (f._g1 !== undefined ? f._g1 : f.given) === m.given) m.given = r.pick(pl[m.sex]);
+      m._g1 = m.given;
+      const used = m._hh.used || (m._hh.used = {}), opts = pl[m.sex];
+      for (let k = 0, i = opts.indexOf(m.given); k < opts.length && (used[m.given] || (f && f.given === m.given)); k++) m.given = opts[(i + k + 1) % opts.length];
+      used[m.given] = true;
       if (pl.eth === 'Malay') { m.sur = ''; m.name = m.given + (m.sex === 'M' ? ' bin ' : ' binti ') + (f ? f.given : r.pick(pl.M)); }
       else { m.sur = f && f.sur ? f.sur : r.pick(pl.sur); m.name = pl.eth === 'Chinese' ? m.sur + ' ' + m.given : m.given + ' ' + m.sur; }
     });
@@ -568,8 +572,8 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
         m.fl.push(c.id); c.fl.push(m.id);
       }
     });
-    households.forEach((hh) => { delete hh.mem; delete hh.pool; });
-    all.forEach((m) => { delete m._pool; delete m._hh; delete m._h; delete m._want; const fix = (g) => (g ? (g.ghost ? g : { id: g.id }) : null); m.dad = fix(m.dad); m.mum = fix(m.mum); residents.push(m); });
+    households.forEach((hh) => { delete hh.mem; delete hh.pool; delete hh.used; });
+    all.forEach((m) => { delete m._pool; delete m._hh; delete m._h; delete m._want; delete m._g1; const fix = (g) => (g ? (g.ghost ? g : { id: g.id }) : null); m.dad = fix(m.dad); m.mum = fix(m.mum); residents.push(m); });
 
     function finishAdult(p, d, hh, ctx, CODE) {
       const q = makeRng(CODE + '|' + p.id), n = () => q.norm(), h = p._h, age = p.age;
@@ -597,6 +601,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
       p.hours = emp === 'ft' ? clamp(Math.round(44 + 2.5 * zInc + 6 * n()), 30, 78) : emp === 'pt' ? clamp(Math.round(22 + 6 * n()), 6, 34) : emp === 'self' ? clamp(Math.round(42 + 12 * n()), 8, 85) : 0;
       const hx = working ? p.hours - 40 : -6;
       p.marital = ctx.partnered && (p.role === 'head' || p.role === 'partner') ? 'Married' : (function () { const u = q(); if (age < 30) return u < 0.92 ? 'Single' : 'Divorced or separated'; const w = clamp((age - 55) / 60, 0, 0.6); return u < w ? 'Widowed' : u < w + 0.25 ? 'Divorced or separated' : 'Single'; })();
+      if (p.spouse) p.marital = 'Married'; else if (p.role === 'grand') p.marital = 'Widowed'; else if (p.marital === 'Married') p.marital = 'Single';
       /* transport */
       const travels = working || emp === 'student';
       const car = q() < logistic(-1.7 + 1.1 * h) && emp !== 'student';
@@ -709,7 +714,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
       if (p.edu >= 4) { if (ns && p.age >= 18) add(by + 18, 'Enlisted for National Service'); add(by + 19 + ns, 'Started university'); end = 23 + ns; add(by + end, 'Graduated with a degree'); }
       if (p.edu === 5) { const g = end + q.int(1, 6); add(by + g, 'Completed a postgraduate degree'); }
       if (p.emp !== 'student' && p.age > end) {
-        const ws = by + end, pool = JOBS[p.edu].concat(JOBS[Math.max(0, p.edu - 1)]);
+        const ws = by + Math.max(end, 15), pool = JOBS[p.edu].concat(JOBS[Math.max(0, p.edu - 1)]);
         const retY = p.emp === 'retired' ? by + Math.min(p.age, q.int(58, 67)) : null;
         const stop = retY || Y, n = Math.min(q.int(0, 3), Math.max(0, stop - ws - 1));
         const ys = []; for (let i = 0; i < n; i++) ys.push(q.int(ws + 1, stop - 1)); ys.sort((a, b) => a - b);
@@ -722,7 +727,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
         if (p.emp === 'unemp') add(Y - q.int(0, 2), 'Lost a job and started looking for work');
         if (p.emp === 'pt' && p.age < 62) add(q.int(Math.max(ws, Y - 8), Y), 'Moved to part-time hours');
       }
-      const st = by + q.int(16, 24);
+      const st = Math.min(by + q.int(16, 24), Y);
       if (p.smokerReported) { add(st, 'Started smoking'); if (q() < 0.5 && Y - st > 6) { const qy = q.int(st + 2, Y - 3); add(qy, 'Quit smoking'); add(qy + q.int(0, 2), 'Started smoking again'); } }
       else if (q() < 0.2 && p.age > 26) { add(st, 'Started smoking'); add(q.int(st + 1, Y), 'Quit smoking'); }
       const dx = (flag, label) => { if (flag) add(Y - q.int(1, Math.max(1, Math.min(15, p.age - 30))), 'Diagnosed with ' + label); };
@@ -1242,7 +1247,8 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
   }
   function consented() { return S.order.filter((id) => S.parts[id].status === 'consented'); }
   const openCats = new Set(['Survey', 'Documents', 'Physiology']);
-  function todo(id) { return S.proto.steps.length > 0 && S.parts[id].doneWeek !== S.week; }
+  const protoSig = () => S.proto.steps.join('|');
+  function todo(id) { const part = S.parts[id]; return S.proto.steps.length > 0 && !(part.doneWeek === S.week && part.doneSig === protoSig()); }
   /* ---- task bank ---- */
   const DOMS = []; L.SURVEY.forEach((q) => { if (DOMS.indexOf(q.dom) < 0) DOMS.push(q.dom); });
   const CATS = ['Physiology', 'Mood and wellbeing scales', 'Mental tasks', 'Coordination and strength', 'Exercise', 'Hot drinks', 'Cold drinks', 'Food', 'Environment', 'Music'];
@@ -1262,14 +1268,14 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     const part = S.parts[p.id]; if (!part || part.status !== 'consented') return false;
     const v = visitOf(part), say = (t) => { v.log.push(clockLabel(v.clock) + '  ' + t); };
     if (v.over || v.clock >= 540) { v.over = true; return false; }
-    if (v.n === 0) { part.last = S.week; part.contacts++; if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) { part.status = 'withdrawn'; sel.delete(p.id); S.records.push({ pid: p.id, week: S.week, t: 0, kind: 'withdrew', item: '', value: '' }); say(p.given + ' has decided to withdraw from the study.'); return false; } }
+    if (v.n === 0) { const gap = part.last === null || part.last === undefined ? 0 : Math.max(0, S.week - part.last); part.last = S.week; part.contacts++; if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts) + Math.min(0.25, 0.006 * gap * (1.7 - p.adh))) { part.status = 'withdrawn'; sel.delete(p.id); S.records.push({ pid: p.id, week: S.week, t: 0, kind: 'withdrew', item: '', value: '' }); say(p.given + ' has decided to withdraw from the study.'); return false; } }
     if (v.n >= 14 && Math.random() < 0.05 * (v.n - 13)) { v.over = true; say(p.given + ' is tired and has ended the visit.'); return false; }
     v.n++;
     const k = st.slice(0, st.indexOf(':')), id = st.slice(st.indexOf(':') + 1);
     if (k === 'q' || k === 'qd' || k === 'qall') {
       const qs = L.SURVEY.filter((q) => (k === 'qall' || (k === 'q' ? q.id === id : q.dom === id)) && !(q.id in part.answers));
       if (!qs.length) { say((k === 'q' ? L.SURVEY_BY[id].label : 'Survey') + ': already answered.'); v.n--; return true; }
-      const extra = Math.max(0, qs.length - 15) * 0.004; let na = 0;
+      const extra = Math.max(0, qs.length - 15) * 0.002; let na = 0;
       qs.forEach((q) => { let a = L.answer(p, W, q.id); if (a !== 'NA' && Math.random() < extra) a = 'NA'; part.answers[q.id] = a; if (a === 'NA') na++; });
       say(qs.length === 1 ? qs[0].label + ': ' + part.answers[qs[0].id] : 'Survey: ' + qs.length + ' questions answered' + (na ? ', ' + na + ' recorded as NA' : '') + '. See the answers below.');
       v.clock += Math.max(1, Math.round(qs.length * 0.5));
@@ -1291,7 +1297,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
   function runProtocol() {
     const p = W.byId[curP], part = S.parts[p.id]; let done = 0;
     for (const st of S.proto.steps) { if (!runStep(p, st)) break; done++; }
-    if (part.status === 'consented' && done === S.proto.steps.length) part.doneWeek = S.week;
+    if (part.status === 'consented' && done === S.proto.steps.length) { part.doneWeek = S.week; part.doneSig = protoSig(); }
     taskMsg = done === S.proto.steps.length ? 'Protocol complete: ' + done + ' steps.' : 'Protocol stopped after ' + done + ' of ' + S.proto.steps.length + ' steps.';
     diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ran the protocol, ' + done + ' of ' + S.proto.steps.length + ' steps (' + S.proto.steps.map(stepLabel).join('; ') + ').' + (part.status === 'withdrawn' ? ' Withdrew.' : ''));
     save(); renderHeader(); renderPerson();
@@ -1300,8 +1306,10 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     if (!p.adult) return '<p class="banner">Residents under 18 cannot be recruited. A parent can answer questions about a school-age child.</p>';
     if (!part) return '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit ' + esc(p.given) + ' at home and explain your study.</span></div><p class="small muted">After consent you can run surveys, request documents, take measurements, give drinks, food and other interventions, and enrol ' + esc(p.given) + ' in a programme.</p>';
     if (part.status === 'unavailable') return '<div class="line"><button class="primary" data-consent="' + p.id + '">Try again</button><span class="small muted">No response so far.</span></div>';
-    if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + resultsHtml(p, part);
-    const v = visitOf(part), list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    const list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    const nav = '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i >= 0 ? i + 1 + ' of ' + list.length : list.length + ' consented') + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with protocol to do</button><span class="small muted">' + left + ' to do this week</span><a href="#lab" class="small">Overview</a></div>';
+    if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + (taskMsg ? '<p class="small">' + esc(taskMsg) + '</p>' : '') + (list.length ? nav : '') + resultsHtml(p, part);
+    const v = visitOf(part);
     const task = (st, label, extra) => '<span class="task"><button class="link" data-run="' + esc(st) + '">' + esc(label) + '</button>' + (extra || '') + '<button class="plus" data-add="' + esc(st) + '" aria-label="Add ' + esc(label) + ' to protocol" title="Add to protocol">+</button></span>';
     const cat = (name, inner) => '<details class="cat" data-cat="' + esc(name) + '"' + (openCats.has(name) ? ' open' : '') + '><summary>' + esc(name) + '</summary><div class="tasks">' + inner + '</div></details>';
     let bank = cat('Survey', task('qall:', 'Complete survey', ' <span class="muted small">' + L.SURVEY.length + ' questions</span>') + DOMS.map((d) => task('qd:' + d, d)).join('') + '<details class="cat sub" data-cat="Single questions"' + (openCats.has('Single questions') ? ' open' : '') + '><summary>Single questions</summary><div class="tasks">' + L.SURVEY.map((q) => task('q:' + q.id, q.label, q.id in part.answers ? ' <span class="done small">answered</span>' : '')).join('') + '</div></details>');
@@ -1310,9 +1318,9 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
     const feed = v.log.length ? v.log.slice().reverse().map((l) => '<div>' + esc(l) + '</div>').join('') : '<div class="muted">Nothing done yet in this visit. Select a task to run it now, or press + to add it to your protocol.</div>';
     const steps = S.proto.steps.length ? '<ol class="steps">' + S.proto.steps.map((st, k) => '<li>' + esc(stepLabel(st)) + ' <button class="plus" data-rm="' + k + '" aria-label="Remove step ' + (k + 1) + '">×</button></li>').join('') + '</ol>' : '<p class="small muted">No steps yet. Press + beside a task to add it. Steps run in this order, so a typical trial is: measure, intervention, sit quietly, measure again.</p>';
     return '<div class="visit"><div class="col"><div><h3>This visit · week ' + S.week + ' · ' + simDate() + ' · ' + clockLabel(v.clock) + (part.group ? ' · group ' + part.group : '') + '</h3><div class="feed" aria-live="polite">' + feed + '</div>' + (taskMsg ? '<p class="small" style="margin-top:6px">' + esc(taskMsg) + '</p>' : '') + '</div>' +
-      '<div><h3>Protocol</h3>' + steps + '<div class="line"><button class="primary" id="protoRun"' + (S.proto.steps.length ? '' : ' disabled') + '>Run protocol with ' + esc(p.given) + '</button><button id="protoClear"' + (S.proto.steps.length ? '' : ' disabled') + '>Clear protocol</button>' + (S.proto.steps.length ? (part.doneWeek === S.week ? '<span class="chip yes">Done this week</span>' : '<span class="chip wait">To do</span>') : '') + '</div></div>' +
+      '<div><h3>Protocol</h3>' + steps + '<div class="line"><button class="primary" id="protoRun"' + (S.proto.steps.length ? '' : ' disabled') + '>Run protocol with ' + esc(p.given) + '</button><button id="protoClear"' + (S.proto.steps.length ? '' : ' disabled') + '>Clear protocol</button>' + (S.proto.steps.length ? (todo(p.id) ? '<span class="chip wait">To do</span>' : '<span class="chip yes">Done this week</span>') : '') + '</div></div>' +
       '<div><h3>Programme, lasting weeks</h3><div class="line"><select id="pProg" aria-label="Programme">' + L.PROGRAMMES.map((g) => '<option value="' + g.id + '"' + (part.prog && part.prog.id === g.id ? ' selected' : '') + '>' + esc(g.label) + '</option>').join('') + '</select><button id="pEnrol">Enrol ' + esc(p.given) + '</button>' + (part.prog ? '<span class="small muted">Since week ' + part.prog.start + '</span>' : '') + '</div></div>' +
-      '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i + 1) + ' of ' + list.length + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with protocol to do</button><span class="small muted">' + left + ' to do this week</span><a href="#lab" class="small">Overview</a></div>' +
+      nav +
       resultsHtml(p, part) + '</div><div class="bank"><h3>Tasks</h3>' + bank + '</div></div>';
   }
   function recLabel(r) { return r.kind === 'measurement' ? L.MEASURE_BY[r.item].label : r.kind === 'programme' ? 'Enrolled in ' + L.PROG_BY[r.item].label : r.kind === 'treatment' ? L.TREAT_BY[r.item].label : r.kind === 'document' ? L.DOC_BY[r.item].label : 'Withdrew from the study'; }
@@ -1498,7 +1506,7 @@ dialog::backdrop { background: rgba(20, 10, 10, 0.5); }
       const p = own(world.byId, id) ? world.byId[id] : null, a = src.parts && own(src.parts, id) ? src.parts[id] : null;
       if (!p || !p.adult || !a || out.parts[id] || !own(STATUS, a.status)) return;
       const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)), last: a.last === null || a.last === undefined ? null : int(a.last), counts: {} };
-      if (a.doneWeek !== null && a.doneWeek !== undefined) part.doneWeek = int(a.doneWeek);
+      if (a.doneWeek !== null && a.doneWeek !== undefined) { part.doneWeek = int(a.doneWeek); part.doneSig = str(a.doneSig, 4000); }
       if (a.counts && typeof a.counts === 'object') L.MEASURES.forEach((m) => { if (own(a.counts, m.id)) part.counts[m.id] = Math.min(999, int(a.counts[m.id])); });
       if (a.visit && typeof a.visit === 'object') part.visit = { week: int(a.visit.week), clock: Math.min(2000, int(a.visit.clock)), n: Math.min(999, int(a.visit.n)), over: a.visit.over === true, log: (Array.isArray(a.visit.log) ? a.visit.log : []).slice(-80).map((l) => str(l, 300)), ev: (Array.isArray(a.visit.ev) ? a.visit.ev : []).slice(-80).filter((e) => e && own(L.TREAT_BY, e.id)).map((e) => ({ id: e.id, t: Math.min(2000, int(e.t)) })) };
       if (a.prog && own(L.PROG_BY, a.prog.id)) part.prog = { id: a.prog.id, start: int(a.prog.start) };

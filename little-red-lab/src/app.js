@@ -240,7 +240,8 @@
   }
   function consented() { return S.order.filter((id) => S.parts[id].status === 'consented'); }
   const openCats = new Set(['Survey', 'Documents', 'Physiology']);
-  function todo(id) { return S.proto.steps.length > 0 && S.parts[id].doneWeek !== S.week; }
+  const protoSig = () => S.proto.steps.join('|');
+  function todo(id) { const part = S.parts[id]; return S.proto.steps.length > 0 && !(part.doneWeek === S.week && part.doneSig === protoSig()); }
   /* ---- task bank ---- */
   const DOMS = []; L.SURVEY.forEach((q) => { if (DOMS.indexOf(q.dom) < 0) DOMS.push(q.dom); });
   const CATS = ['Physiology', 'Mood and wellbeing scales', 'Mental tasks', 'Coordination and strength', 'Exercise', 'Hot drinks', 'Cold drinks', 'Food', 'Environment', 'Music'];
@@ -260,14 +261,14 @@
     const part = S.parts[p.id]; if (!part || part.status !== 'consented') return false;
     const v = visitOf(part), say = (t) => { v.log.push(clockLabel(v.clock) + '  ' + t); };
     if (v.over || v.clock >= 540) { v.over = true; return false; }
-    if (v.n === 0) { part.last = S.week; part.contacts++; if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts)) { part.status = 'withdrawn'; sel.delete(p.id); S.records.push({ pid: p.id, week: S.week, t: 0, kind: 'withdrew', item: '', value: '' }); say(p.given + ' has decided to withdraw from the study.'); return false; } }
+    if (v.n === 0) { const gap = part.last === null || part.last === undefined ? 0 : Math.max(0, S.week - part.last); part.last = S.week; part.contacts++; if (part.contacts > 1 && Math.random() < L.withdrawProb(p, part.contacts) + Math.min(0.25, 0.006 * gap * (1.7 - p.adh))) { part.status = 'withdrawn'; sel.delete(p.id); S.records.push({ pid: p.id, week: S.week, t: 0, kind: 'withdrew', item: '', value: '' }); say(p.given + ' has decided to withdraw from the study.'); return false; } }
     if (v.n >= 14 && Math.random() < 0.05 * (v.n - 13)) { v.over = true; say(p.given + ' is tired and has ended the visit.'); return false; }
     v.n++;
     const k = st.slice(0, st.indexOf(':')), id = st.slice(st.indexOf(':') + 1);
     if (k === 'q' || k === 'qd' || k === 'qall') {
       const qs = L.SURVEY.filter((q) => (k === 'qall' || (k === 'q' ? q.id === id : q.dom === id)) && !(q.id in part.answers));
       if (!qs.length) { say((k === 'q' ? L.SURVEY_BY[id].label : 'Survey') + ': already answered.'); v.n--; return true; }
-      const extra = Math.max(0, qs.length - 15) * 0.004; let na = 0;
+      const extra = Math.max(0, qs.length - 15) * 0.002; let na = 0;
       qs.forEach((q) => { let a = L.answer(p, W, q.id); if (a !== 'NA' && Math.random() < extra) a = 'NA'; part.answers[q.id] = a; if (a === 'NA') na++; });
       say(qs.length === 1 ? qs[0].label + ': ' + part.answers[qs[0].id] : 'Survey: ' + qs.length + ' questions answered' + (na ? ', ' + na + ' recorded as NA' : '') + '. See the answers below.');
       v.clock += Math.max(1, Math.round(qs.length * 0.5));
@@ -289,7 +290,7 @@
   function runProtocol() {
     const p = W.byId[curP], part = S.parts[p.id]; let done = 0;
     for (const st of S.proto.steps) { if (!runStep(p, st)) break; done++; }
-    if (part.status === 'consented' && done === S.proto.steps.length) part.doneWeek = S.week;
+    if (part.status === 'consented' && done === S.proto.steps.length) { part.doneWeek = S.week; part.doneSig = protoSig(); }
     taskMsg = done === S.proto.steps.length ? 'Protocol complete: ' + done + ' steps.' : 'Protocol stopped after ' + done + ' of ' + S.proto.steps.length + ' steps.';
     diary('Data collection', 'Week ' + S.week + ': ' + p.name + ' (' + p.id + '): ran the protocol, ' + done + ' of ' + S.proto.steps.length + ' steps (' + S.proto.steps.map(stepLabel).join('; ') + ').' + (part.status === 'withdrawn' ? ' Withdrew.' : ''));
     save(); renderHeader(); renderPerson();
@@ -298,8 +299,10 @@
     if (!p.adult) return '<p class="banner">Residents under 18 cannot be recruited. A parent can answer questions about a school-age child.</p>';
     if (!part) return '<div class="line"><button class="primary" data-consent="' + p.id + '">Request informed consent</button><span class="small muted">You visit ' + esc(p.given) + ' at home and explain your study.</span></div><p class="small muted">After consent you can run surveys, request documents, take measurements, give drinks, food and other interventions, and enrol ' + esc(p.given) + ' in a programme.</p>';
     if (part.status === 'unavailable') return '<div class="line"><button class="primary" data-consent="' + p.id + '">Try again</button><span class="small muted">No response so far.</span></div>';
-    if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + resultsHtml(p, part);
-    const v = visitOf(part), list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    const list = consented(), i = list.indexOf(p.id), left = list.filter(todo).length;
+    const nav = '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i >= 0 ? i + 1 + ' of ' + list.length : list.length + ' consented') + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with protocol to do</button><span class="small muted">' + left + ' to do this week</span><a href="#lab" class="small">Overview</a></div>';
+    if (!ok) return '<p class="banner">' + (part.status === 'declined' ? esc(p.given) + ' declined to take part. Please respect that decision.' : esc(p.given) + ' has withdrawn from your study. The data collected before that stays in your files.') + '</p>' + (taskMsg ? '<p class="small">' + esc(taskMsg) + '</p>' : '') + (list.length ? nav : '') + resultsHtml(p, part);
+    const v = visitOf(part);
     const task = (st, label, extra) => '<span class="task"><button class="link" data-run="' + esc(st) + '">' + esc(label) + '</button>' + (extra || '') + '<button class="plus" data-add="' + esc(st) + '" aria-label="Add ' + esc(label) + ' to protocol" title="Add to protocol">+</button></span>';
     const cat = (name, inner) => '<details class="cat" data-cat="' + esc(name) + '"' + (openCats.has(name) ? ' open' : '') + '><summary>' + esc(name) + '</summary><div class="tasks">' + inner + '</div></details>';
     let bank = cat('Survey', task('qall:', 'Complete survey', ' <span class="muted small">' + L.SURVEY.length + ' questions</span>') + DOMS.map((d) => task('qd:' + d, d)).join('') + '<details class="cat sub" data-cat="Single questions"' + (openCats.has('Single questions') ? ' open' : '') + '><summary>Single questions</summary><div class="tasks">' + L.SURVEY.map((q) => task('q:' + q.id, q.label, q.id in part.answers ? ' <span class="done small">answered</span>' : '')).join('') + '</div></details>');
@@ -308,9 +311,9 @@
     const feed = v.log.length ? v.log.slice().reverse().map((l) => '<div>' + esc(l) + '</div>').join('') : '<div class="muted">Nothing done yet in this visit. Select a task to run it now, or press + to add it to your protocol.</div>';
     const steps = S.proto.steps.length ? '<ol class="steps">' + S.proto.steps.map((st, k) => '<li>' + esc(stepLabel(st)) + ' <button class="plus" data-rm="' + k + '" aria-label="Remove step ' + (k + 1) + '">×</button></li>').join('') + '</ol>' : '<p class="small muted">No steps yet. Press + beside a task to add it. Steps run in this order, so a typical trial is: measure, intervention, sit quietly, measure again.</p>';
     return '<div class="visit"><div class="col"><div><h3>This visit · week ' + S.week + ' · ' + simDate() + ' · ' + clockLabel(v.clock) + (part.group ? ' · group ' + part.group : '') + '</h3><div class="feed" aria-live="polite">' + feed + '</div>' + (taskMsg ? '<p class="small" style="margin-top:6px">' + esc(taskMsg) + '</p>' : '') + '</div>' +
-      '<div><h3>Protocol</h3>' + steps + '<div class="line"><button class="primary" id="protoRun"' + (S.proto.steps.length ? '' : ' disabled') + '>Run protocol with ' + esc(p.given) + '</button><button id="protoClear"' + (S.proto.steps.length ? '' : ' disabled') + '>Clear protocol</button>' + (S.proto.steps.length ? (part.doneWeek === S.week ? '<span class="chip yes">Done this week</span>' : '<span class="chip wait">To do</span>') : '') + '</div></div>' +
+      '<div><h3>Protocol</h3>' + steps + '<div class="line"><button class="primary" id="protoRun"' + (S.proto.steps.length ? '' : ' disabled') + '>Run protocol with ' + esc(p.given) + '</button><button id="protoClear"' + (S.proto.steps.length ? '' : ' disabled') + '>Clear protocol</button>' + (S.proto.steps.length ? (todo(p.id) ? '<span class="chip wait">To do</span>' : '<span class="chip yes">Done this week</span>') : '') + '</div></div>' +
       '<div><h3>Programme, lasting weeks</h3><div class="line"><select id="pProg" aria-label="Programme">' + L.PROGRAMMES.map((g) => '<option value="' + g.id + '"' + (part.prog && part.prog.id === g.id ? ' selected' : '') + '>' + esc(g.label) + '</option>').join('') + '</select><button id="pEnrol">Enrol ' + esc(p.given) + '</button>' + (part.prog ? '<span class="small muted">Since week ' + part.prog.start + '</span>' : '') + '</div></div>' +
-      '<div class="navline"><button id="prevP"' + (i <= 0 ? ' disabled' : '') + '>Previous participant</button><span class="small muted">' + (i + 1) + ' of ' + list.length + '</span><button id="nextP"' + (i >= list.length - 1 ? ' disabled' : '') + '>Next participant</button><button id="nextTodo"' + (left ? '' : ' disabled') + '>Next with protocol to do</button><span class="small muted">' + left + ' to do this week</span><a href="#lab" class="small">Overview</a></div>' +
+      nav +
       resultsHtml(p, part) + '</div><div class="bank"><h3>Tasks</h3>' + bank + '</div></div>';
   }
   function recLabel(r) { return r.kind === 'measurement' ? L.MEASURE_BY[r.item].label : r.kind === 'programme' ? 'Enrolled in ' + L.PROG_BY[r.item].label : r.kind === 'treatment' ? L.TREAT_BY[r.item].label : r.kind === 'document' ? L.DOC_BY[r.item].label : 'Withdrew from the study'; }
@@ -496,7 +499,7 @@
       const p = own(world.byId, id) ? world.byId[id] : null, a = src.parts && own(src.parts, id) ? src.parts[id] : null;
       if (!p || !p.adult || !a || out.parts[id] || !own(STATUS, a.status)) return;
       const part = { status: a.status, via: own(VIA, a.via) || own(L.VENUE_BY, a.via) ? a.via : 'register', group: ['A', 'B', 'C', 'D'].indexOf(a.group) >= 0 ? a.group : '', prog: null, contacts: int(a.contacts), answers: {}, week: int(a.week), attempts: Math.max(1, int(a.attempts)), last: a.last === null || a.last === undefined ? null : int(a.last), counts: {} };
-      if (a.doneWeek !== null && a.doneWeek !== undefined) part.doneWeek = int(a.doneWeek);
+      if (a.doneWeek !== null && a.doneWeek !== undefined) { part.doneWeek = int(a.doneWeek); part.doneSig = str(a.doneSig, 4000); }
       if (a.counts && typeof a.counts === 'object') L.MEASURES.forEach((m) => { if (own(a.counts, m.id)) part.counts[m.id] = Math.min(999, int(a.counts[m.id])); });
       if (a.visit && typeof a.visit === 'object') part.visit = { week: int(a.visit.week), clock: Math.min(2000, int(a.visit.clock)), n: Math.min(999, int(a.visit.n)), over: a.visit.over === true, log: (Array.isArray(a.visit.log) ? a.visit.log : []).slice(-80).map((l) => str(l, 300)), ev: (Array.isArray(a.visit.ev) ? a.visit.ev : []).slice(-80).filter((e) => e && own(L.TREAT_BY, e.id)).map((e) => ({ id: e.id, t: Math.min(2000, int(e.t)) })) };
       if (a.prog && own(L.PROG_BY, a.prog.id)) part.prog = { id: a.prog.id, start: int(a.prog.start) };
