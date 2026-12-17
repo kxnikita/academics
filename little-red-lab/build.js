@@ -15,6 +15,9 @@ ${src('style.css')}</style>
 <body>
 ${src('body.html')}
 <script>
+${src('access.js')}
+</script>
+<script>
 ${src('engine.js')}
 </script>
 <script>

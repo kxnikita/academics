@@ -5,7 +5,15 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const KEY = (c) => 'little-red-lab-v2:' + c;
+  /* access codes: a label on each student's work, not a security barrier */
+  const ACC = window.LRL_ACCESS && Array.isArray(window.LRL_ACCESS.hashes) ? window.LRL_ACCESS : { salt: '', hashes: [] };
+  const GATED = ACC.hashes.length > 0;
+  let WHO = '';
+  function cyrb53(str) { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); }
+  /* returns the code in its standard form, or '' when it is not on the list */
+  function checkCode(input) { const c = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 10 || c.length > 16 || ACC.hashes.indexOf(cyrb53(ACC.salt + '|' + c)) < 0) return ''; const b = c.slice(-8); return c.slice(0, -8) + '-' + b.slice(0, 4) + '-' + b.slice(4); }
+  const seal = (owner, study) => cyrb53('lrl-seal|' + ACC.salt + '|' + owner + '|' + JSON.stringify(study));
+  const KEY = (c) => 'little-red-lab-v2:' + c + (WHO ? ':' + WHO : '');
   const TABS = ['explore', 'district', 'person', 'registry', 'lab', 'ethics', 'data', 'journal', 'guide'];
   const STATUS = { consented: ['Consented', 'yes'], declined: ['Declined', 'no'], unavailable: ['Awaiting response', 'wait'], withdrawn: ['Withdrew', 'wait'] };
   const VIA = { register: 'Registry letter', door: 'Home visit' };
@@ -19,6 +27,7 @@
     W = L.generate(code); S = null;
     try { S = JSON.parse(localStorage.getItem(KEY(W.code))); } catch (e) { S = null; }
     if (!S || !S.parts) S = blank(W.code);
+    if (WHO) S.owner = WHO;
     if (!S.proto) S.proto = { steps: [] };
     if (!S.proto.steps) S.proto = { steps: (S.proto.q || []).map((x) => 'q:' + x).concat((S.proto.m || []).map((x) => 'm:' + x)) };
     adults = W.residents.filter((p) => p.adult);
@@ -62,7 +71,7 @@
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 
   function renderHeader() {
-    $('#stats').innerHTML = 'Class code <b>' + esc(W.code) + '</b><span>Simulated date <b>' + simDate() + '</b></span><span>Study week <b>' + S.week + '</b></span><span>Consented <b>' + count('consented') + '</b></span>';
+    $('#stats').innerHTML = (WHO ? '<span>Access code <b>' + esc(WHO) + '</b> <button class="link small" id="whoOut">Switch</button></span>' : '') + '<span>Class code <b>' + esc(W.code) + '</b></span><span>Simulated date <b>' + simDate() + '</b></span><span>Study week <b>' + S.week + '</b></span><span>Consented <b>' + count('consented') + '</b></span>';
   }
 
   /* ---------- illustrated map ---------- */
@@ -437,16 +446,16 @@
   /* ---------- data ---------- */
   const csvCell = (v) => { const s = (v === null || v === undefined ? '' : String(v)).replace(/–/g, '-'); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
-  const REG = [['id', 'Resident ID'], ['name', 'Name'], ['age', 'Age in years'], ['sex', 'Sex, M or F'], ['district', 'District of residence'], ['housing', 'Housing type'], ['household_id', 'Household ID, shared by members of one home'], ['household_size', 'Number of people in the household'], ['household_type', 'Household composition'], ['district_green_score', 'District green space score, 0 to 10'], ['district_noise_score', 'District street noise score, 0 to 10'], ['recruited_via', 'How you recruited this person'], ['invited_week', 'Study week of first invitation'], ['contact_attempts', 'Number of invitations sent'], ['status', 'consented, declined, unavailable or withdrawn'], ['group', 'Your group label'], ['programme', 'Programme the participant is enrolled in'], ['programme_start_week', 'Study week the programme started']];
+  const REG = [['student_code', 'Access code of the student who collected the data'], ['id', 'Resident ID'], ['name', 'Name'], ['age', 'Age in years'], ['sex', 'Sex, M or F'], ['district', 'District of residence'], ['housing', 'Housing type'], ['household_id', 'Household ID, shared by members of one home'], ['household_size', 'Number of people in the household'], ['household_type', 'Household composition'], ['district_green_score', 'District green space score, 0 to 10'], ['district_noise_score', 'District street noise score, 0 to 10'], ['recruited_via', 'How you recruited this person'], ['invited_week', 'Study week of first invitation'], ['contact_attempts', 'Number of invitations sent'], ['status', 'consented, declined, unavailable or withdrawn'], ['group', 'Your group label'], ['programme', 'Programme the participant is enrolled in'], ['programme_start_week', 'Study week the programme started']];
   function partRows() {
     const head = REG.map((x) => x[0]).concat(L.SURVEY.map((q) => q.id));
-    const rows = S.order.map((id) => { const p = W.byId[id], part = S.parts[id], d = dOf(p.district); return [id, p.name, p.age, p.sex, d.name, L.HOUSING[p.housing], p.hh, p.hhSize, p.hhType, d.green, d.noise, viaLabel(part.via), part.week, part.attempts, part.status, part.group, part.prog ? part.prog.id : '', part.prog ? part.prog.start : ''].concat(L.SURVEY.map((q) => (q.id in part.answers ? part.answers[q.id] : ''))); });
+    const rows = S.order.map((id) => { const p = W.byId[id], part = S.parts[id], d = dOf(p.district); return [WHO, id, p.name, p.age, p.sex, d.name, L.HOUSING[p.housing], p.hh, p.hhSize, p.hhType, d.green, d.noise, viaLabel(part.via), part.week, part.attempts, part.status, part.group, part.prog ? part.prog.id : '', part.prog ? part.prog.start : ''].concat(L.SURVEY.map((q) => (q.id in part.answers ? part.answers[q.id] : ''))); });
     return [head].concat(rows);
   }
   function measRows() {
-    return [['record', 'id', 'week', 'time', 'minutes_into_visit', 'kind', 'item', 'value', 'unit', 'group', 'programme', 'weeks_on_programme']].concat(S.records.map((r, i) => { const part = S.parts[r.pid], on = part.prog && r.week >= part.prog.start; return [i + 1, r.pid, r.week, r.t === undefined ? '' : clockLabel(r.t), r.t === undefined ? '' : r.t, r.kind, r.item, r.value, recUnit(r), part.group, on ? part.prog.id : '', on ? r.week - part.prog.start : '']; }));
+    return [['student_code', 'record', 'id', 'week', 'time', 'minutes_into_visit', 'kind', 'item', 'value', 'unit', 'group', 'programme', 'weeks_on_programme']].concat(S.records.map((r, i) => { const part = S.parts[r.pid], on = part.prog && r.week >= part.prog.start; return [WHO, i + 1, r.pid, r.week, r.t === undefined ? '' : clockLabel(r.t), r.t === undefined ? '' : r.t, r.kind, r.item, r.value, recUnit(r), part.group, on ? part.prog.id : '', on ? r.week - part.prog.start : '']; }));
   }
-  const diaryRows = () => [['timestamp', 'study_week', 'type', 'entry']].concat(S.diary.map((d) => [d.ts, d.week, d.type, d.text]));
+  const diaryRows = () => [['student_code', 'timestamp', 'study_week', 'type', 'entry']].concat(S.diary.map((d) => [WHO, d.ts, d.week, d.type, d.text]));
   function codeRows() {
     return [['variable', 'file', 'domain', 'label', 'question_or_unit']].concat(REG.map((x) => [x[0], 'participants', 'Registry and study', x[1], ''])).concat(L.SURVEY.map((q) => [q.id, 'participants', q.dom, q.label, q.q])).concat(L.MEASURES.map((m) => [m.id, 'measurements (item)', m.dom, m.label, m.unit])).concat(L.DOCS.map((d) => [d.id, 'measurements (item)', 'Documents', d.label, d.unit])).concat(L.TREATS.map((t) => [t.id, 'measurements (item)', t.cat, t.label, t.mins + ' minutes'])).concat(L.PROGRAMMES.map((g) => [g.id, 'programme code', 'Programmes', g.label, '']));
   }
@@ -475,24 +484,31 @@
     document.body.appendChild(a); a.click(); a.remove();
   }
   const slug = () => W.code.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  function downloadCsv(name) { saveFile('little-red-lab-' + slug() + '-' + name + '.csv', fileText(name), 'text/csv'); }
+  const stamp = () => (WHO ? WHO.toLowerCase() + '-' : '');
+  function downloadCsv(name) { saveFile('little-red-lab-' + stamp() + slug() + '-' + name + '.csv', fileText(name), 'text/csv'); }
 
   /* ---------- study file: save and reopen ---------- */
   let pending = null;
   function saveStudy() {
     diary('Study file', 'Saved a study file.'); save();
-    saveFile('little-red-lab-' + slug() + '-study.json', JSON.stringify({ app: 'little-red-lab', version: 2, savedAt: new Date().toISOString(), study: S }), 'application/json');
+    saveFile('little-red-lab-' + stamp() + slug() + '-study.json', JSON.stringify({ app: 'little-red-lab', version: 2, savedAt: new Date().toISOString(), owner: WHO, seal: seal(WHO, S), study: S }), 'application/json');
     $('#studyMsg').textContent = 'Study file saved. Keep it somewhere safe; you can open it here on any device.';
   }
   /* A study file is outside input, so rebuild it field by field and keep only what this app could have written. */
   function cleanStudy(raw) {
     if (!raw || raw.app !== 'little-red-lab' || !raw.study || typeof raw.study !== 'object') throw new Error('This is not a Little Red Lab study file.');
+    if (GATED) {
+      if (typeof raw.owner !== 'string' || !raw.owner) throw new Error('This study file was saved without an access code, so it cannot be opened here.');
+      if (raw.owner !== WHO) throw new Error('This study file was saved under a different access code. A study can only be opened by the student who collected it.');
+      if (raw.seal !== seal(raw.owner, raw.study)) throw new Error('This study file has been changed since it was saved, so it cannot be opened. Use the file exactly as Little Red Lab saved it.');
+    }
     if (raw.version !== 2) throw new Error('This study file comes from an earlier version of Little Red Lab, whose residents have since changed. It cannot be opened here.');
     const src = raw.study, code = String(src.code || '').trim().toUpperCase().slice(0, 24);
     if (!code) throw new Error('This study file has no class code.');
     const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
     const world = L.generate(code), str = (v, n) => String(v === null || v === undefined ? '' : v).slice(0, n), int = (v) => Math.max(0, Math.min(5200, Math.round(+v) || 0));
     const out = blank(world.code); out.week = int(src.week);
+    if (WHO) out.owner = WHO;
     if (src.ethics && typeof src.ethics === 'object') { out.ethics = { at: str(src.ethics.at, 40) }; EF.forEach((k) => { out.ethics[k] = str(src.ethics[k], 4000); }); if (isNaN(Date.parse(out.ethics.at))) out.ethics.at = new Date().toISOString(); }
     if (src.proto && typeof src.proto === 'object') { const old = (Array.isArray(src.proto.q) ? src.proto.q : []).map((x) => 'q:' + x).concat((Array.isArray(src.proto.m) ? src.proto.m : []).map((x) => 'm:' + x)); out.proto.steps = (Array.isArray(src.proto.steps) ? src.proto.steps : old).filter(stepOk).slice(0, 60); }
     (Array.isArray(src.order) ? src.order : []).forEach((id) => {
@@ -547,7 +563,7 @@
     $('#entries').innerHTML = S.diary.length ? S.diary.slice().reverse().map((d) => '<div class="entry"><span class="small muted">' + esc(new Date(d.ts).toLocaleString()) + '<br>Week ' + d.week + ' · ' + esc(d.type) + '</span><span>' + esc(d.text) + '</span></div>').join('') : '<p class="muted small">Nothing logged yet.</p>';
   }
   function renderGuide() {
-    $('#cbReg').innerHTML = '<tr><th>Variable</th><th>Meaning</th></tr>' + REG.slice(0, 11).map((x) => '<tr><td class="mono">' + x[0] + '</td><td>' + esc(x[1]) + '</td></tr>').join('');
+    $('#cbReg').innerHTML = '<tr><th>Variable</th><th>Meaning</th></tr>' + REG.slice(1, 12).map((x) => '<tr><td class="mono">' + x[0] + '</td><td>' + esc(x[1]) + '</td></tr>').join('');
     $('#cbSurvey').innerHTML = '<tr><th>Variable</th><th>Domain</th><th>Question</th></tr>' + L.SURVEY.map((q) => '<tr><td class="mono">' + q.id + '</td><td>' + esc(q.dom) + '</td><td class="wrapc">' + esc(q.q) + '</td></tr>').join('');
     $('#cbMeas').innerHTML = '<tr><th>Variable</th><th>Measurement</th><th>Unit</th></tr>' + L.MEASURES.map((m) => '<tr><td class="mono">' + m.id + '</td><td>' + esc(m.label) + '</td><td>' + esc(m.unit) + '</td></tr>').join('');
     $('#cbProg').innerHTML = '<tr><th>Code</th><th>Name</th><th>Type</th></tr>' + L.PROGRAMMES.map((g) => '<tr><td class="mono">' + g.id + '</td><td>' + esc(g.label) + '</td><td>Programme, weeks</td></tr>').join('') + L.TREATS.map((t) => '<tr><td class="mono">' + t.id + '</td><td>' + esc(t.label) + '</td><td>' + esc(t.cat) + '</td></tr>').join('') + L.DOCS.map((d) => '<tr><td class="mono">' + d.id + '</td><td>' + esc(d.label) + '</td><td>Document, ' + esc(d.unit) + '</td></tr>').join('');
@@ -562,6 +578,7 @@
 
   /* ---------- routing and events ---------- */
   function route() {
+    if (!W) return;
     let t = (location.hash || '#explore').slice(1); if (TABS.indexOf(t) < 0) t = 'explore';
     TABS.forEach((x) => $('#p-' + x).classList.toggle('on', x === t));
     $$('nav.tabs a').forEach((a) => { if (a.getAttribute('href') === '#' + (t === 'person' || t === 'district' ? 'explore' : t)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -612,6 +629,7 @@
       case 'studySave': saveStudy(); break;
       case 'studyOpen': openStudy(); break;
       case 'studyCancel': pending = null; $('#studyConfirm').hidden = true; $('#studyFile').value = ''; $('#studyMsg').textContent = ''; break;
+      case 'whoOut': try { localStorage.removeItem('little-red-lab-access'); } catch (err) { /* storage unavailable */ } location.reload(); break;
       case 'codeGo': load($('#codeIn').value); renderAll(); break;
       case 'resetAsk': $('#resetConfirm').hidden = false; break;
       case 'resetNo': $('#resetConfirm').hidden = true; break;
@@ -633,9 +651,23 @@
   $('#dlg').addEventListener('click', (e) => { if (e.target === $('#dlg')) closeDlg(); });
   window.addEventListener('hashchange', route);
 
-  let code = 'SOC294';
-  try { code = localStorage.getItem('little-red-lab-code') || code; } catch (e) { /* storage unavailable */ }
-  load(code); renderAll();
+  function start() {
+    let code = 'SOC294';
+    try { code = localStorage.getItem('little-red-lab-code') || code; } catch (e) { /* storage unavailable */ }
+    document.body.classList.remove('locked'); $('#gate').hidden = true;
+    load(code); renderAll();
+  }
+  if (GATED) {
+    let kept = ''; try { kept = checkCode(localStorage.getItem('little-red-lab-access')); } catch (e) { kept = ''; }
+    if (kept) { WHO = kept; start(); }
+    else { document.body.classList.add('locked'); $('#gate').hidden = false; $('#gateIn').focus(); }
+    $('#gateForm').addEventListener('submit', (e) => {
+      e.preventDefault(); const c = checkCode($('#gateIn').value);
+      if (!c) { $('#gateMsg').textContent = 'That code is not on the class list. Check it against the code your lecturer gave you, including the letters before the first dash.'; return; }
+      WHO = c; try { localStorage.setItem('little-red-lab-access', c); } catch (err) { /* storage unavailable */ }
+      $('#gateMsg').textContent = ''; $('#gateIn').value = ''; start();
+    });
+  } else start();
   if (window.claude && typeof window.claude.use === 'function') { try { window.claude.use('downloads').then((d) => { dl = d || null; }, () => {}); } catch (e) { /* not available */ } }
   window.__lrl = { state: () => S, world: () => W };
 })();

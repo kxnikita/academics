@@ -8,3 +8,11 @@ A teaching simulator: a synthetic Singapore population for practising study desi
 - After editing `src/`, run `node build.js` to rebuild `index.html`.
 
 Inspired by The Islands, created by Dr Michael Bulmer at the University of Queensland. Little Red Lab is an independent tool with its own model and interface.
+
+## Access codes
+
+Students enter a personal access code before they can use the site. The code is stamped on every export, and a study file only opens under the code that saved it. Codes are a label on each student's work, not a security barrier: the site is a public page.
+
+- `src/access.js` holds salted hashes of the valid codes. It contains no codes and no student details.
+- To issue new codes, run `node tools/make-access-codes.js L01=60 L02=60 STAFF=5 > codes.csv`, then `node build.js`. Keep `codes.csv` private and out of this repository.
+- An empty hash list in `src/access.js` switches the access screen off.
